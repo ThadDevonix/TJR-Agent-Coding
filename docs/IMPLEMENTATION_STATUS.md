@@ -36,7 +36,8 @@ The repository began with a one-line README. This delivery is a working initial 
 | Runtime pause / true session resume                                    | Planned                  | Queue pause supported; sessions recorded but adapter starts fresh executions                                                                           |
 | GitHub clone/commit/PR/worktree/rollback inside application            | Planned                  | Delivery PR via external connector is separate from application features                                                                               |
 | Application preview / development server management                    | Planned                  | No fake preview or port/process status                                                                                                                 |
-| Alternative adapters (Ollama, LM Studio, Claude, Gemini)               | Planned                  | Provider interface supports future implementations                                                                                                     |
+| Claude Code CLI adapter, per-run engine selection (GPT / Claude)       | Implemented              | Unit/integration tests; real Claude read-only (structured output) and sandboxed write+Bash probes passed; full UI run with Claude not yet verified     |
+| Alternative adapters (Ollama, LM Studio, Gemini)                       | Planned                  | Provider interface supports future implementations                                                                                                     |
 | Path traversal/symlink escape/Origin/Host/CSRF defenses                | Implemented              | Unit and integration tests passed; OS read isolation caveat below                                                                                      |
 | Packaging, Windows, Linux                                              | Planned / Not Verified   | Source runs locally on macOS Node 22; no native package delivered                                                                                      |
 
@@ -132,6 +133,29 @@ Right panel shows all configured Agents around Master, with actual working nodes
 
 Agent graph blank-render fix: replaced the network React Flow instance with a responsive SVG and HTML node labels, avoiding viewport initialization. Production build passed. A Chromium test with explicitly mocked run state verified 17 Agent nodes, one visible working Frontend node, and one active link; screenshot inspected. This verifies rendering, not real-engine execution.
 
-Master node now uses a larger robot icon. Glowing directional dashed links from Master animate only for working specialists with actual Master task dependencies in automatic runs; direct specialist runs do not falsely show Master dispatch. Reduced motion keeps links static.
+Master node now uses a larger robot icon. Links render as curved fiber-optic cables; light travels from Master (and from agents that completed a handoff) into every agent whose task is actually working, in both automatic and direct runs. Only links into a working agent sway in a gentle wave; idle links stay still (SVG animate on the curve; measured moving in Chromium). Browser-tested with mocked automatic and direct run state. The OS reduced-motion setting disables both the wave and the travelling light.
 
 Master avatar updated to a larger full-body humanoid SVG with head, torso, arms and legs; left prompt heading, mode cards and start button compacted. Existing dispatch animation retained.
+
+### Claude engine and engine picker
+
+A colored dropdown in the "พิมพ์คำสั่งให้ Agent" header (Claude orange, GPT black and white) selects GPT (Codex) or Claude per run (remembered per browser). The run stores its engine; execution uses only that engine and fails with a clear error if unavailable — no silent fallback. `ClaudeProvider` runs `claude -p --output-format stream-json` with user/project settings and MCP servers ignored and `ANTHROPIC_API_KEY` removed so the user's Claude login is used. Read-only runs get only Read/Grep/Glob with `dontAsk`; write runs get Read/Grep/Glob/Edit/Write/Bash with `acceptEdits` and Claude Code's OS sandbox enabled (`allowUnsandboxedCommands: false`). Planning uses `--json-schema`. Images are passed as temp files the agent opens with Read. An agent's configured model applies only to its own engine. Verified: build, 20 unit/integration tests, and a direct real-engine probe (haiku) that read a file into structured output and created a file plus ran `ls` inside the sandbox. Not verified: a complete Master-planned run through the UI with Claude, cancellation/timeout against the real Claude process, and image reading by Claude.
+
+### Quick questions, small-task routing, team preview and QA review
+
+- Read-only questions routed to one agent now use a short prompt (no implementation/test policy, minimal file reads, brief answer). Optional "ตอบเร็วด้วยรุ่นเล็ก" uses Claude `haiku`; Codex has no small model unless `CODEX_LIGHT_MODEL` is set, so the option is disabled for GPT. Verified: integration test, and a real Claude Haiku run through the full API/orchestrator answered "ชื่อแอพชื่ออะไร" from `package.json` in ~6 s with one agent and two file tools.
+- Small UI requests (button, input, search, page, icon, text, layout…) route directly to Frontend; "ทุกหน้า", API, database and other broad words still go to Master. Keyword matching, unit-tested.
+- Before approval the run card shows which agents will run, the number of AI calls, and the engine. Not browser-tested with a real pending run.
+- Opt-in "ให้ QA ตรวจซ้ำ" (default off) appends one QA task after all code-changing tasks, including after a Master plan that lacks QA. Integration-tested for the direct path (Frontend → QA); the Master-plan path and real-engine QA review are not verified.
+
+### End-to-end browser test status
+
+`tests/e2e/workspace.spec.ts` (2 tests) fails on this branch. It expects a region named "โปรเจกต์ของคุณ" and a `.stats` element that neither the current UI nor the committed UI at `d12b13f` renders (checked in source; the committed UI was not re-run). The tests are out of date relative to the UI; they have not been updated yet. `agent-network.spec.ts` (2 tests) passes; `real-engine.spec.ts` is opt-in and was skipped.
+
+### Server crash fix (2026-12-17)
+
+A Claude run on a real project crashed the server: redaction ran on serialized JSON, and a route file containing `authForgotPassword: "/(auth)/…"` matched the password pattern, which stripped a JSON escape and made `JSON.parse` throw inside the engine event handler. Fixes: redaction now walks structured values (`redactValue`) for both events and stored documents; recording an event can no longer throw out of the orchestrator; and engine process groups are terminated when the server process exits, because the detached engine previously kept editing the workspace for ~3 minutes after the crash. Verified: regression unit test with the crashing input, and a simulated crash with a fake engine binary that stopped writing immediately. Not verified: SIGKILL of the server (exit handlers cannot run) still leaves the engine running.
+
+### Reload persistence and server-offline banner
+
+The selected project and the unsent prompt draft are remembered per browser (localStorage) and restored after a reload; a remembered project that no longer exists is cleared. A red sticky banner appears when the server has been unreachable (event stream down or state requests failing) for 3 seconds and disappears once it reconnects; network failures no longer repeat as error messages every poll. Verified with Playwright using mocked API state and aborted API requests; not tested against a real server crash in the browser.

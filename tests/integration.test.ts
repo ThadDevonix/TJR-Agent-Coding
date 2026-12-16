@@ -10,6 +10,7 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Test-only deterministic adapter. Never used by the application or cited as real engine evidence.
 class TestProvider implements Provider {
   executions: { permission: Execution['permission']; planning: boolean }[] = [];
+  requests: { prompt: string; model?: string }[] = [];
   calls = 0;
   active = 0;
   peak = 0;
@@ -27,6 +28,7 @@ class TestProvider implements Provider {
   async execute(o: Execution) {
     this.calls++;
     this.executions.push({ permission: o.permission, planning: !!o.schema });
+    this.requests.push({ prompt: o.prompt, model: o.model });
     this.active++;
     this.peak = Math.max(this.peak, this.active);
     try {
@@ -415,6 +417,110 @@ it('grants write access only after explicit run approval, without changing agent
     await waitFor(() => ctx.store.get<Run>('runs', failed.id)?.status === 'completed');
     expect(provider.executions.at(-1)?.permission).toBe('read-only');
     expect(ctx.store.agents).toEqual(originalAgents);
+  } finally {
+    await ctx.app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('runs on the engine the user selected and never falls back to another engine', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tjr-engine-'));
+  const codex = new TestProvider();
+  const claude = new TestProvider();
+  const ctx = await createApp({
+    dataDir: path.join(dir, 'data'),
+    projectsDir: path.join(dir, 'projects'),
+    provider: codex,
+    claudeProvider: claude,
+  });
+  const request = (method: any, url: string, payload?: any) =>
+    ctx.app.inject({ method, url, headers, payload });
+  try {
+    const p = (await request('POST', '/api/projects', { name: 'Engines', create: true })).json();
+    const run = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'หน้าหลักมีอะไรบ้าง',
+        permission: 'read-only',
+        engine: 'claude',
+      })
+    ).json();
+    expect(run.engine).toBe('claude');
+    await request('POST', `/api/runs/${run.id}/approval`, { approved: true });
+    await waitFor(() => ctx.store.get<Run>('runs', run.id)?.status === 'completed');
+    expect(claude.calls).toBe(1);
+    expect(codex.calls).toBe(0);
+    expect(ctx.store.events(0, run.id).find((e) => e.type === 'command.completed')?.source).toBe(
+      'claude',
+    );
+    expect(
+      (await request('POST', '/api/runs', { projectId: p.id, prompt: 'x', engine: 'gemini' }))
+        .statusCode,
+    ).toBeGreaterThanOrEqual(400);
+  } finally {
+    await ctx.app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('answers quick questions lightly and adds an opt-in QA review after code changes', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tjr-quick-'));
+  const codex = new TestProvider();
+  const claude = new TestProvider();
+  const ctx = await createApp({
+    dataDir: path.join(dir, 'data'),
+    projectsDir: path.join(dir, 'projects'),
+    provider: codex,
+    claudeProvider: claude,
+  });
+  const request = (method: any, url: string, payload?: any) =>
+    ctx.app.inject({ method, url, headers, payload });
+  try {
+    const p = (await request('POST', '/api/projects', { name: 'Quick', create: true })).json();
+    const question = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'ชื่อแอพชื่ออะไร',
+        engine: 'claude',
+        lightModel: true,
+      })
+    ).json();
+    expect(question.mode).toBe('manual');
+    expect(question.tasks).toHaveLength(1);
+    await request('POST', `/api/runs/${question.id}/approval`, { approved: true });
+    await waitFor(() => ctx.store.get<Run>('runs', question.id)?.status === 'completed');
+    expect(claude.requests[0].model).toBe('haiku');
+    expect(claude.requests[0].prompt).toContain('QUESTION:\nชื่อแอพชื่ออะไร');
+    expect(claude.requests[0].prompt).not.toContain('EXECUTION POLICY');
+
+    const small = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'ทำปุ่มค้นหา',
+        permission: 'workspace-write',
+      })
+    ).json();
+    expect(small.tasks.map((t: any) => t.agentId)).toEqual(['frontend']);
+
+    const reviewed = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'เพิ่มช่องค้นหาในหน้าแรก',
+        permission: 'workspace-write',
+        qaReview: true,
+      })
+    ).json();
+    expect(reviewed.tasks.map((t: any) => t.agentId)).toEqual(['frontend', 'qa']);
+    expect(reviewed.tasks[1].dependencies).toEqual([reviewed.tasks[0].id]);
+    await request('POST', `/api/runs/${small.id}/approval`, { approved: false });
+    await request('POST', `/api/runs/${reviewed.id}/approval`, {
+      approved: true,
+      grantWorkspaceWrite: true,
+    });
+    await waitFor(() => ctx.store.get<Run>('runs', reviewed.id)?.status === 'completed');
+    expect(codex.requests).toHaveLength(2);
+    expect(codex.requests[0].prompt).toContain('EXECUTION POLICY');
+    expect(codex.requests[1].prompt).toContain('Independently verify');
   } finally {
     await ctx.app.close();
     await rm(dir, { recursive: true, force: true });

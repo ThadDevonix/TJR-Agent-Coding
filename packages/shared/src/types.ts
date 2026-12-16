@@ -42,8 +42,15 @@ export interface ImageAttachment {
   name: string;
   dataUrl: string;
 }
+export type EngineId = 'codex' | 'claude';
 export interface Run {
   images?: ImageAttachment[];
+  /** AI engine chosen for the run; runs created before engine selection used Codex. */
+  engine?: EngineId;
+  /** Add an independent QA verification task after code-changing work. */
+  qaReview?: boolean;
+  /** Answer read-only questions with the engine's small model. */
+  lightModel?: boolean;
   id: string;
   projectId: string;
   prompt: string;

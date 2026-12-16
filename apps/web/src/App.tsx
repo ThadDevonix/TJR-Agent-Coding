@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useRef, useId } from 'react';
 import {
   ImagePlus,
   Activity,
@@ -83,6 +83,18 @@ function Empty({ title, children }: { title: string; children?: React.ReactNode 
   );
 }
 function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
+  const gradientPrefix = 'fiber' + useId().replace(/[^a-z0-9]/gi, '');
+  // SVG <animate> ignores CSS, so honour the OS reduced-motion setting here.
+  const [reduceMotion, setReduceMotion] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  );
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!query) return;
+    const update = () => setReduceMotion(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   const members = agents.filter((agent) => agent.id !== 'master');
   const status = (id: string) => {
     const tasks = run?.tasks.filter((task) => task.agentId === id) ?? [];
@@ -154,7 +166,7 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
       ? [
           {
             id: master.id,
-            position: { x: 310, y: 250 },
+            position: { x: 600, y: 230 },
             data: { label: label(master) },
             className: 'network-node',
           },
@@ -164,7 +176,7 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
       const angle = (index / Math.max(1, members.length)) * Math.PI * 2 - Math.PI / 2;
       return {
         id: agent.id,
-        position: { x: 310 + Math.cos(angle) * 290, y: 250 + Math.sin(angle) * 240 },
+        position: { x: 600 + Math.cos(angle) * 560, y: 230 + Math.sin(angle) * 190 },
         data: { label: label(agent) },
         className: 'network-node',
       };
@@ -190,32 +202,115 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
   ];
   return (
     <div className="agent-network" aria-label="แผนผัง Agent ทั้งทีม">
-      <svg viewBox="-10 -10 740 610" role="img" aria-label="Agent และเส้นเชื่อมการทำงาน">
-        {uniqueLinks.map((edge) => {
+      <svg viewBox="-10 0 1320 530" role="img" aria-label="Agent และเส้นเชื่อมการทำงาน">
+        <defs>
+          <filter id={gradientPrefix + 'blur'} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="4" />
+          </filter>
+        </defs>
+        {uniqueLinks.map((edge, index) => {
           const source = nodes.find((node) => node.id === edge.source);
           const target = nodes.find((node) => node.id === edge.target);
           if (!source || !target) return null;
-          const delegated =
-            run?.mode === 'automatic' &&
-            dependencies.some(
-              (dependency) =>
-                dependency.source === edge.source && dependency.target === edge.target,
-            );
+          // Light flows into every working agent: from Master, and from agents handing work over.
           const active =
-            status(edge.target) === 'working' && (edge.source !== 'master' || delegated);
+            status(edge.target) === 'working' &&
+            (edge.source === 'master' || status(edge.source) === 'completed');
+          const x1 = source.position.x + 45;
+          const y1 = source.position.y + 20;
+          const x2 = target.position.x + 45;
+          const y2 = target.position.y + 20;
+          // Bend each fiber gently sideways so the bundle fans out like optical cable.
+          const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+          const bend = length * 0.18;
+          const nx = -(y2 - y1) / length;
+          const ny = (x2 - x1) / length;
+          // Cubic fiber: two control points at 1/3 and 2/3 that can ripple in opposite directions.
+          const curve = (offset: number, ripple = 0) => {
+            const h = ((bend + offset) * 4) / 3;
+            const c1x = x1 + (x2 - x1) / 3 + nx * (h + ripple);
+            const c1y = y1 + (y2 - y1) / 3 + ny * (h + ripple);
+            const c2x = x1 + ((x2 - x1) * 2) / 3 + nx * (h - ripple);
+            const c2y = y1 + ((y2 - y1) * 2) / 3 + ny * (h - ripple);
+            return `M ${x1} ${y1} C ${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`;
+          };
+          // Gentle wave only on links into a working agent; idle links stay still.
+          const amplitude = 16;
+          const duration = 3.2 + (index % 5) * 0.35 + 's';
+          const phase = -(index * 0.45) + 's';
+          const wave = (offset: number) =>
+            reduceMotion || !active ? null : (
+              <animate
+                attributeName="d"
+                dur={duration}
+                begin={phase}
+                repeatCount="indefinite"
+                calcMode="spline"
+                keyTimes="0;0.5;1"
+                keySplines="0.45 0 0.55 1;0.45 0 0.55 1"
+                values={[
+                  curve(offset, amplitude),
+                  curve(offset, -amplitude),
+                  curve(offset, amplitude),
+                ].join(';')}
+              />
+            );
+          const key = edge.source + ':' + edge.target;
+          const gradient = gradientPrefix + key.replace(/[^a-z0-9]/gi, '-');
           return (
-            <line
-              key={edge.source + ':' + edge.target}
-              x1={source.position.x + 45}
-              y1={source.position.y + 20}
-              x2={target.position.x + 45}
-              y2={target.position.y + 20}
+            <g
+              key={key}
               className={
                 'network-link' +
                 (active ? ' network-link-active' : '') +
                 (active && edge.source === 'master' ? ' master-dispatch' : '')
               }
-            />
+            >
+              <defs>
+                <linearGradient
+                  id={gradient}
+                  gradientUnits="userSpaceOnUse"
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                >
+                  <stop offset="0%" stopColor="#54d8fa" />
+                  <stop offset="55%" stopColor="#6f8cff" />
+                  <stop offset="100%" stopColor="#b77bff" />
+                </linearGradient>
+              </defs>
+              <path className="fiber-base" d={curve(0)} stroke={`url(#${gradient})`}>
+                {wave(0)}
+              </path>
+              {active && (
+                <>
+                  <path
+                    className="fiber-glow"
+                    d={curve(0)}
+                    stroke={`url(#${gradient})`}
+                    filter={`url(#${gradientPrefix}blur)`}
+                  >
+                    {wave(0)}
+                  </path>
+                  <path className="fiber-strand" d={curve(-10)} stroke={`url(#${gradient})`}>
+                    {wave(-10)}
+                  </path>
+                  <path className="fiber-strand" d={curve(10)} stroke={`url(#${gradient})`}>
+                    {wave(10)}
+                  </path>
+                  <path className="fiber-pulse" d={curve(0)}>
+                    {wave(0)}
+                  </path>
+                  <path className="fiber-pulse fiber-pulse-late" d={curve(-10)}>
+                    {wave(-10)}
+                  </path>
+                  <path className="fiber-pulse fiber-pulse-later" d={curve(10)}>
+                    {wave(10)}
+                  </path>
+                </>
+              )}
+            </g>
           );
         })}
         {nodes.map((node) => (
@@ -236,10 +331,28 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
 export default function App() {
   const [data, setData] = useState<State>();
   const [engine, setEngine] = useState<EngineStatus>();
+  const [engineId, setEngineId] = useState<'codex' | 'claude'>(() => {
+    try {
+      return localStorage.getItem('tjr.engine') === 'claude' ? 'claude' : 'codex';
+    } catch {
+      return 'codex';
+    }
+  });
+  const engineName = engineId === 'claude' ? 'Claude' : 'GPT';
   const [events, setEvents] = useState<StudioEvent[]>([]);
   const [connected, setConnected] = useState(false);
+  const [reachable, setReachable] = useState(true);
+  const [offline, setOffline] = useState(false);
   const [nav, setNav] = useState('Dashboard');
-  const [projectId, setProjectId] = useState('');
+  // Remember the selected project and an unsent prompt across page reloads (per browser).
+  const remembered = (key: string) => {
+    try {
+      return localStorage.getItem(key) ?? '';
+    } catch {
+      return '';
+    }
+  };
+  const [projectId, setProjectId] = useState(() => remembered('tjr.projectId'));
   const [runId, setRunId] = useState('');
   const [taskId, setTaskId] = useState('');
   const [agentId, setAgentId] = useState('master');
@@ -251,7 +364,7 @@ export default function App() {
   const [name, setName] = useState('');
   const [localPath, setLocalPath] = useState('');
   const [createNew, setCreateNew] = useState(true);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(() => remembered('tjr.promptDraft'));
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [imageError, setImageError] = useState('');
   const [loadingImages, setLoadingImages] = useState(false);
@@ -287,6 +400,21 @@ export default function App() {
     }
   }
   const [permission, setPermission] = useState<'read-only' | 'workspace-write'>('read-only');
+  const stored = (key: string) => {
+    try {
+      return localStorage.getItem(key) === '1';
+    } catch {
+      return false;
+    }
+  };
+  const [qaReview, setQaReview] = useState(() => stored('tjr.qaReview'));
+  const [lightModel, setLightModel] = useState(() => stored('tjr.lightModel'));
+  useEffect(() => {
+    try {
+      localStorage.setItem('tjr.qaReview', qaReview ? '1' : '0');
+      localStorage.setItem('tjr.lightModel', lightModel ? '1' : '0');
+    } catch {}
+  }, [qaReview, lightModel]);
   const [manual, setManual] = useState<string[]>([]);
   const [files, setFiles] = useState<string[]>([]);
   const [filename, setFilename] = useState('');
@@ -308,15 +436,29 @@ export default function App() {
   const refresh = useCallback(async () => {
     try {
       setData(await api<State>('/state'));
+      setReachable(true);
     } catch (e) {
-      setError((e as Error).message);
+      // Network failures (or a proxy error page) mean the server is down: show the banner
+      // instead of repeating the same error every poll.
+      if (e instanceof TypeError || e instanceof SyntaxError) setReachable(false);
+      else setError((e as Error).message);
     }
   }, []);
   useEffect(() => {
+    try {
+      localStorage.setItem('tjr.engine', engineId);
+    } catch {}
+    setEngine(undefined);
+    let current = true;
+    api<EngineStatus>('/engine?engine=' + engineId)
+      .then((status) => current && setEngine(status))
+      .catch((e) => current && setError(e.message));
+    return () => {
+      current = false;
+    };
+  }, [engineId]);
+  useEffect(() => {
     void refresh();
-    api<EngineStatus>('/engine')
-      .then(setEngine)
-      .catch((e) => setError(e.message));
     const stream = new EventSource('/api/events/stream');
     stream.onopen = () => setConnected(true);
     stream.onerror = () => setConnected(false);
@@ -338,6 +480,31 @@ export default function App() {
       clearTimeout(refreshTimer.current);
     };
   }, [refresh]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('tjr.projectId', projectId);
+      localStorage.setItem('tjr.promptDraft', prompt);
+    } catch {}
+  }, [projectId, prompt]);
+  // Forget a remembered project that no longer exists. Checked once, on the first load only:
+  // a project opened or created later may not be in the state list until the next refresh.
+  const restoredProjectChecked = useRef(false);
+  useEffect(() => {
+    if (!data || restoredProjectChecked.current) return;
+    restoredProjectChecked.current = true;
+    if (projectId && !data.projects.some((p) => p.id === projectId && !p.archived))
+      setProjectId('');
+  }, [data, projectId]);
+  // Brief reconnects are normal; only warn when the server stays unreachable.
+  useEffect(() => {
+    const down = !connected || !reachable;
+    if (!down) {
+      setOffline(false);
+      return;
+    }
+    const timer = setTimeout(() => setOffline(true), 3000);
+    return () => clearTimeout(timer);
+  }, [connected, reachable]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('tjr-theme', theme);
@@ -540,9 +707,12 @@ export default function App() {
         <div className="sidebar-footer">
           <div className="engine-label">
             <i className={engine?.authenticated ? 'online' : 'offline'} />
-            Codex Runtime <span>{engine?.authenticated ? 'Connected' : 'Disconnected'}</span>
+            {engineId === 'claude' ? 'Claude Code' : 'Codex'} Runtime{' '}
+            <span>{engine?.authenticated ? 'Connected' : 'Disconnected'}</span>
           </div>
-          <small>ChatGPT account · No API key required</small>
+          <small>
+            {engineId === 'claude' ? 'Claude account' : 'ChatGPT account'} · No API key required
+          </small>
           <button className="ghost" onClick={() => setNav('Settings')}>
             <SettingsIcon size={15} /> Connection settings <ArrowUpRight size={13} />
           </button>
@@ -577,6 +747,15 @@ export default function App() {
             </button>
           </div>
         </header>
+        {offline && (
+          <div className="server-offline" role="alert">
+            <strong>เชื่อมต่อ server ไม่ได้</strong>
+            <span>
+              หน้านี้จะไม่อัปเดตจนกว่าจะต่อได้ · กำลังลองเชื่อมต่อใหม่อัตโนมัติ · ข้อมูลงานไม่หาย ถ้าไม่กลับมาให้รัน{' '}
+              <code>npm start</code>
+            </span>
+          </div>
+        )}
         {error && (
           <div className="error" role="alert">
             {error}
@@ -598,7 +777,7 @@ export default function App() {
             onClick={() =>
               void act(async () => {
                 await refresh();
-                setEngine(await api('/engine'));
+                setEngine(await api('/engine?engine=' + engineId));
               })
             }
           >
@@ -619,27 +798,6 @@ export default function App() {
                       <p>เลือกโฟลเดอร์จาก Mac แล้วเริ่มสั่งงานได้เลย</p>
                     </div>
                   </div>
-                  <button
-                    className="primary select-project-button"
-                    aria-label="Select project"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        const result = await api<{ cancelled: boolean; project?: Project }>(
-                          '/projects/open',
-                          'POST',
-                          {},
-                        );
-                        if (!result.cancelled && result.project) {
-                          setProjectId(result.project.id);
-                          setNav('Dashboard');
-                        }
-                      })
-                    }
-                  >
-                    <Folder size={20} />
-                    {busy ? 'กำลังเลือก…' : 'เลือกโปรเจกต์'}
-                  </button>
                 </div>
                 <div className="project-target-details" id="project-target-path">
                   {project ? (
@@ -666,6 +824,9 @@ export default function App() {
                           images,
                           permission,
                           agentIds: manual,
+                          engine: engineId,
+                          qaReview: permission === 'workspace-write' && qaReview,
+                          lightModel: permission === 'read-only' && lightModel,
                         });
                         setRunId(created.id);
                         setPrompt('');
@@ -675,7 +836,44 @@ export default function App() {
                     }}
                   >
                     <div className="command-label">
-                      <Command size={17} /> พิมพ์คำสั่งให้ Agent <span>MASTER AGENT · TH / EN</span>
+                      <Command size={17} /> พิมพ์คำสั่งให้ Agent
+                      <label className="engine-select" data-engine={engineId}>
+                        <span className="engine-mark" aria-hidden="true">
+                          {engineId === 'claude' ? '✳' : '◎'}
+                        </span>
+                        <select
+                          aria-label="เลือก AI"
+                          value={engineId}
+                          disabled={busy}
+                          onChange={(e) => setEngineId(e.target.value as 'codex' | 'claude')}
+                        >
+                          <option value="codex">GPT (Codex)</option>
+                          <option value="claude">Claude</option>
+                        </select>
+                        <i className={engine?.authenticated ? 'online' : 'offline'} />
+                      </label>
+                      <button
+                        type="button"
+                        className="primary select-project-button"
+                        aria-label="Select project"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(async () => {
+                            const result = await api<{ cancelled: boolean; project?: Project }>(
+                              '/projects/open',
+                              'POST',
+                              {},
+                            );
+                            if (!result.cancelled && result.project) {
+                              setProjectId(result.project.id);
+                              setNav('Dashboard');
+                            }
+                          })
+                        }
+                      >
+                        <Folder size={14} />
+                        {busy ? 'กำลังเลือก…' : 'เลือกโปรเจกต์'}
+                      </button>
                     </div>
                     <div className="command-target">
                       <Folder size={14} />
@@ -685,7 +883,7 @@ export default function App() {
                             สั่งงานในโปรเจกต์: <strong>{project.name}</strong>
                           </>
                         ) : (
-                          'เลือกโปรเจกต์ด้านบนก่อนเริ่มสั่งงาน'
+                          'ยังไม่ได้เลือกโปรเจกต์'
                         )}
                       </span>
                     </div>
@@ -776,6 +974,35 @@ export default function App() {
                         </span>
                       </label>
                     </fieldset>
+                    {permission === 'workspace-write' ? (
+                      <label className="run-option">
+                        <input
+                          type="checkbox"
+                          checked={qaReview}
+                          onChange={(e) => setQaReview(e.target.checked)}
+                        />
+                        <span>
+                          ให้ QA ตรวจซ้ำ <small>เรียก AI เพิ่ม 1 ครั้งหลังแก้โค้ดเสร็จ</small>
+                        </span>
+                      </label>
+                    ) : (
+                      <label className="run-option">
+                        <input
+                          type="checkbox"
+                          checked={lightModel}
+                          disabled={engineId !== 'claude'}
+                          onChange={(e) => setLightModel(e.target.checked)}
+                        />
+                        <span>
+                          ตอบเร็วด้วยรุ่นเล็ก{' '}
+                          <small>
+                            {engineId === 'claude'
+                              ? 'Claude Haiku · เร็วและประหยัดโควตา'
+                              : 'GPT ยังไม่ได้ตั้งรุ่นเล็ก (CODEX_LIGHT_MODEL)'}
+                          </small>
+                        </span>
+                      </label>
+                    )}
                     <div className="start-work">
                       <small>
                         ระบบเลือกทีมให้{manual.length ? ' (เลือก Agent เองในขั้นสูง)' : 'อัตโนมัติ'} ·
@@ -792,8 +1019,8 @@ export default function App() {
                     <small>
                       Approval required before execution ·{' '}
                       {engine?.authenticated
-                        ? 'ChatGPT connected'
-                        : 'Engine disconnected — run will report connection errors'}
+                        ? engineName + ' connected'
+                        : engineName + ' disconnected — run will report connection errors'}
                     </small>
                   </form>
                   {visibleRun && (
@@ -829,6 +1056,31 @@ export default function App() {
                               ? 'อนุมัติเพื่อให้ Agent เริ่มพัฒนาและแก้ไฟล์ในโปรเจกต์นี้'
                               : 'อนุมัติเพื่อให้ Agent อ่านและวิเคราะห์โปรเจกต์นี้'}
                           </p>
+                          <p className="run-plan-preview">
+                            {visibleRun.mode === 'automatic' ? (
+                              <>
+                                จะใช้: <strong>Master</strong> วางแผนและเลือกทีมก่อน
+                                {visibleRun.qaReview ? ' · ปิดท้ายด้วย QA ตรวจซ้ำ' : ''} · AI{' '}
+                                {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
+                              </>
+                            ) : (
+                              <>
+                                จะใช้:{' '}
+                                <strong>
+                                  {visibleRun.tasks
+                                    .map(
+                                      (task) =>
+                                        data.agents.find((agent) => agent.id === task.agentId)
+                                          ?.name ?? task.agentId,
+                                    )
+                                    .join(' → ')}
+                                </strong>{' '}
+                                · เรียก AI {visibleRun.tasks.length} ครั้ง · AI{' '}
+                                {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
+                                {visibleRun.lightModel ? ' รุ่นเล็ก' : ''}
+                              </>
+                            )}
+                          </p>
                           <button
                             className="primary"
                             disabled={busy}
@@ -846,7 +1098,9 @@ export default function App() {
                         </>
                       )}
                       <div className="agent-live-heading">
-                        <h3>Agent · การทำงานสด</h3>
+                        <h3>
+                          Agent · การทำงานสด · {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
+                        </h3>
                         {visibleRun.status === 'working' && (
                           <span className="agent-working-badge" role="status">
                             กำลังทำงาน
@@ -859,6 +1113,10 @@ export default function App() {
                         )}
                       </div>
                       <AgentNetwork agents={data.agents} run={visibleRun} />
+                    </section>
+                  )}
+                  {visibleRun && (
+                    <section className="agent-activity" aria-label="กิจกรรมและรายละเอียดงาน">
                       <button
                         type="button"
                         className="secondary live-follow-button"
@@ -997,14 +1255,18 @@ export default function App() {
                     <Zap size={18} /> AI engine
                   </h2>
                   <Badge status={engine?.authenticated ? 'completed' : 'blocked'} />
-                  <h3>Codex CLI / ChatGPT</h3>
+                  <h3>
+                    {engineId === 'claude' ? 'Claude Code CLI / Claude' : 'Codex CLI / ChatGPT'}
+                  </h3>
                   <p>{engine?.message || 'Checking connection…'}</p>
                   <code>{engine?.version}</code>
                   <p>Authenticate in your terminal:</p>
-                  <pre>codex login</pre>
+                  <pre>{engineId === 'claude' ? 'claude auth login' : 'codex login'}</pre>
                   <button
                     className="secondary"
-                    onClick={() => void act(async () => setEngine(await api('/engine')))}
+                    onClick={() =>
+                      void act(async () => setEngine(await api('/engine?engine=' + engineId)))
+                    }
                   >
                     Check connection
                   </button>

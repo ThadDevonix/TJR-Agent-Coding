@@ -10,7 +10,7 @@ import type {
   Settings,
   StudioEvent,
 } from '../../../packages/shared/src/types.js';
-import { redact } from '../../../packages/security/src/index.js';
+import { redactValue } from '../../../packages/security/src/index.js';
 export class Store {
   db: DatabaseSync;
   constructor(public directory: string) {
@@ -50,7 +50,7 @@ export class Store {
       .prepare(
         'INSERT INTO documents(kind,id,body) VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body',
       )
-      .run(kind, id, redact(JSON.stringify(value)));
+      .run(kind, id, JSON.stringify(redactValue(value)));
   }
   get settings() {
     return this.get<Settings>('settings', 'global')!;
@@ -66,7 +66,7 @@ export class Store {
   }
   append(event: Omit<StudioEvent, 'seq' | 'id' | 'timestamp'>): StudioEvent {
     const full = { ...event, id: randomUUID(), timestamp: new Date().toISOString() };
-    const clean = JSON.parse(redact(JSON.stringify(full)));
+    const clean = redactValue(full);
     const result = this.db
       .prepare('INSERT INTO events(id,timestamp,project_id,run_id,body) VALUES (?,?,?,?,?)')
       .run(clean.id, clean.timestamp, clean.projectId, clean.runId, JSON.stringify(clean));

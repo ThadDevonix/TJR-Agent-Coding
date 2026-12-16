@@ -9,7 +9,11 @@ import { execFile } from 'node:child_process';
 import { Store } from './store.js';
 import { chooseWorkspace } from './folder-picker.js';
 import { EventBus } from '../../../packages/event-system/src/index.js';
-import { CodexProvider, type Provider } from '../../../packages/providers/src/index.js';
+import {
+  ClaudeProvider,
+  CodexProvider,
+  type Provider,
+} from '../../../packages/providers/src/index.js';
 import { Orchestrator } from '../../../packages/orchestrator/src/index.js';
 import {
   listFiles,
@@ -48,6 +52,7 @@ export async function createApp(
   options: {
     dataDir?: string;
     provider?: Provider;
+    claudeProvider?: Provider;
     projectsDir?: string;
     chooseWorkspace?: () => Promise<string | null>;
   } = {},
@@ -58,7 +63,8 @@ export async function createApp(
   );
   const bus = new EventBus(store);
   const provider = options.provider ?? new CodexProvider();
-  const orchestrator = new Orchestrator(store, bus, provider);
+  const claudeProvider = options.claudeProvider ?? new ClaudeProvider();
+  const orchestrator = new Orchestrator(store, bus, provider, { claude: claudeProvider });
   const streams = new Set<() => void>();
   const project = (id: string) => {
     const p = store.get<Project>('projects', id);
@@ -133,7 +139,12 @@ export async function createApp(
     runs: store.runs,
     settings: store.settings,
   }));
-  app.get('/api/engine', async () => provider.status());
+  app.get('/api/engine', async (req) => {
+    const { engine } = z
+      .object({ engine: z.enum(['codex', 'claude']).default('codex') })
+      .parse(req.query);
+    return (engine === 'claude' ? claudeProvider : provider).status();
+  });
   app.put('/api/settings', async (req) => {
     const settings = settingsSchema.parse(req.body);
     store.put('settings', 'global', settings);
@@ -281,6 +292,9 @@ export async function createApp(
         prompt: text,
         permission: z.enum(['read-only', 'workspace-write']).default('read-only'),
         agentIds: z.array(z.string()).max(12).default([]),
+        engine: z.enum(['codex', 'claude']).default('codex'),
+        qaReview: z.boolean().default(false),
+        lightModel: z.boolean().default(false),
       })
       .parse(req.body);
     const p = project(body.projectId);
@@ -290,7 +304,15 @@ export async function createApp(
       100
     )
       throw new Error('Queue is full');
-    return orchestrator.create(p, body.prompt, body.permission, body.agentIds, body.images);
+    return orchestrator.create(
+      p,
+      body.prompt,
+      body.permission,
+      body.agentIds,
+      body.images,
+      body.engine,
+      { qaReview: body.qaReview, lightModel: body.lightModel },
+    );
   });
   app.post('/api/runs/:id/approval', async (req) => {
     const body = z

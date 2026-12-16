@@ -7,8 +7,9 @@ import {
   selectQuestionAgent,
   validatePlan,
 } from '../packages/orchestrator/src/index';
-import { scopedPath, redact, listFiles, within } from '../packages/security/src/index';
-import { translateEvent } from '../packages/providers/src/index';
+import { scopedPath, redact, redactValue, listFiles, within } from '../packages/security/src/index';
+import { translateEvent, translateClaudeEvent } from '../packages/providers/src/index';
+import { modelFor } from '../packages/orchestrator/src/index';
 import { Store } from '../apps/server/src/store';
 import { EventBus } from '../packages/event-system/src/index';
 describe('security boundary', () => {
@@ -33,6 +34,18 @@ describe('security boundary', () => {
       'superprivate',
     );
     expect(redact('password=hello')).toContain('[REDACTED]');
+    // Real-world crash: a route file containing `authForgotPassword: "/(auth)/..."` inside an
+    // engine event used to corrupt the serialized JSON and take down the server.
+    const event = {
+      payload: { text: 'authForgotPassword: "/(auth)/forgot-password",\n  password: "hunter2"' },
+    };
+    const clean = redactValue(event);
+    expect(() => JSON.parse(JSON.stringify(clean))).not.toThrow();
+    expect(clean.payload.text).not.toContain('hunter2');
+    expect(redactValue({ nested: ['api_key=superprivate'], n: 1 })).toEqual({
+      nested: ['api_key=[REDACTED]'],
+      n: 1,
+    });
   });
 });
 describe('planning', () => {
@@ -125,5 +138,57 @@ describe('small implementation routing', () => {
     expect(selectSmallTaskAgent('ทำปุ่มทุกหน้าทั้งระบบ', ['frontend'])).toBeUndefined();
     expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['master'])).toBeUndefined();
     expect(selectSmallTaskAgent('Build a feature', ['frontend'])).toBeUndefined();
+    expect(selectSmallTaskAgent('เพิ่มช่องค้นหาในหน้าแรก', ['frontend'])).toBe('frontend');
+    expect(selectSmallTaskAgent('ทำปุ่มค้นหาทุกหน้า', ['frontend'])).toBeUndefined();
+    expect(selectSmallTaskAgent('ทำช่องค้นหาที่ดึงจาก api', ['frontend'])).toBeUndefined();
+  });
+});
+describe('claude engine', () => {
+  it('maps Claude stream events without exposing private reasoning', () => {
+    const tools = new Map<string, string>();
+    expect(
+      translateClaudeEvent(
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'thinking', thinking: 'private' },
+              { type: 'text', text: 'Looking' },
+              { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } },
+              { type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: '/w/a.ts' } },
+            ],
+          },
+        },
+        tools,
+      ).map((e) => e.type),
+    ).toEqual(['agent.output', 'command.started', 'file.modified']);
+    expect(
+      translateClaudeEvent(
+        {
+          type: 'user',
+          message: {
+            content: [
+              { type: 'tool_result', tool_use_id: 't1', content: 'failed', is_error: true },
+            ],
+          },
+        },
+        tools,
+      )[0],
+    ).toMatchObject({ type: 'command.completed', payload: { output: 'failed', status: 'failed' } });
+    expect(
+      translateClaudeEvent({ type: 'result', subtype: 'success', usage: { output_tokens: 5 } }),
+    ).toEqual([{ type: 'usage.updated', payload: { usage: { output_tokens: 5 } } }]);
+    expect(
+      translateClaudeEvent({ type: 'result', subtype: 'error_max_turns', is_error: true }).map(
+        (e) => e.type,
+      ),
+    ).toEqual(['usage.updated', 'runtime.error']);
+  });
+  it('applies an agent model only to its own engine', () => {
+    expect(modelFor('codex', '')).toBeUndefined();
+    expect(modelFor('codex', 'gpt-5')).toBe('gpt-5');
+    expect(modelFor('claude', 'gpt-5')).toBeUndefined();
+    expect(modelFor('claude', 'sonnet')).toBe('sonnet');
+    expect(modelFor('codex', 'claude-opus-5-5')).toBeUndefined();
   });
 });

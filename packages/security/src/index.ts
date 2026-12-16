@@ -52,7 +52,20 @@ export function redact(input: string) {
   return input
     .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{15,})\b/g, '[REDACTED]')
     .replace(
-      /((?:password|api[_-]?key|access[_-]?token|authorization|secret)\s*[=:]\s*)(?:Bearer\s+)?[^\s,;"'}]+/gi,
+      /((?:password|api[_-]?key|access[_-]?token|authorization|secret)\s*[=:]\s*["']?)(?:Bearer\s+)?[^\s,;"'}\\]+/gi,
       '$1[REDACTED]',
     );
+}
+/**
+ * Redacts every string inside a value. Use this for structured data instead of redacting
+ * serialized JSON, which can break escape sequences and make the JSON unparseable.
+ */
+export function redactValue<T>(value: T): T {
+  if (typeof value === 'string') return redact(value) as T;
+  if (Array.isArray(value)) return value.map((item) => redactValue(item)) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactValue(item)]),
+    ) as T;
+  return value;
 }
