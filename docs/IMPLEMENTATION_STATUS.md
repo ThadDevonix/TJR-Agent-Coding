@@ -105,3 +105,31 @@ Dashboard now contains project selection, an image attachment icon, prompt, read
 Dashboard sizing reduced: centered 980px maximum width, 76px minimum prompt height, tighter spacing and bounded output panels. Visual browser verification remains pending.
 
 Command area uses two equal columns: prompt and answer on the left, Agent status/details on the right, stacking below 850px. Empty states appear before the first run. Browser layout verification remains pending.
+
+### Live Agent activity panel
+
+Right panel now shows working Agent names and actual SSE command, output, tool, file and task events, capped at 80 entries with follow-to-bottom scrolling (pauses when scrolled up). Activity pulse only runs while the run is working and respects reduced motion. No generated code animation or simulated progress. CLI output can arrive only when the engine emits it; token streaming is not implemented. Browser/live-engine verification remains pending.
+
+Live log follow behavior now keys off the latest event sequence rather than retained event count, updates before paint, and follows by default with an explicit pause/resume control. Removed nested scrolling of individual log entries and the enclosing panel. Browser verification remains pending.
+
+Working status uses a prominent Thai badge with three looping animated dots, only while a run is working. Reduced motion displays static dots. Visual verification remains pending.
+
+Agent panel styling adds a workspace header, actual completed/total task count, active Agent cards, activity timeline with Thai event labels, and collapsible task outputs. Colors use existing light/dark theme variables. Visual browser verification remains pending.
+
+Agent panel visual simplification supersedes the previous styling: removed extra workspace header, count and event badges; uses simple colored status framing, neutral cards and existing activity feed. No timeline decoration. Browser visual verification remains pending.
+
+### Direct routing for read-only questions
+
+Read-only automatic requests select one enabled specialist with local keyword rules (Thai/English) and skip Master planning. UI/page questions route to Frontend, with rules for security, tests, databases, backend, architecture and review; unmatched requests fall back to an enabled specialist. Explicit agent selection stays authoritative. Write requests retain Master planning. This is heuristic routing, not semantic classification; no latency benchmark or real-engine verification yet.
+
+### Direct small implementation tasks
+
+Short UI requests mentioning buttons, colors, fonts or spacing can route directly to enabled Frontend without Master. Explicit selections remain authoritative; unknown or cross-service/database/auth/deployment requests keep planning. Routing is conservative keyword matching, not semantic scope detection. All implementation executions receive instructions to check changed behavior, run applicable existing checks, and report actual results/unverified items. These are runtime instructions, not a mechanically enforced test-pass gate. Real-engine verification and latency measurements remain pending.
+
+### Agent network view
+
+Right panel shows all configured Agents around Master, with actual working nodes glowing and animated links. Hub lines show team topology; task dependency links derive from run dependencies. Completed/failed/idle states derive from tasks, with no simulated activity. Live log reduced to 150px below the graph; task details collapsed. Reduced motion disables animation. Browser and real-engine visual verification remain pending.
+
+Agent graph blank-render fix: replaced the network React Flow instance with a responsive SVG and HTML node labels, avoiding viewport initialization. Production build passed. A Chromium test with explicitly mocked run state verified 17 Agent nodes, one visible working Frontend node, and one active link; screenshot inspected. This verifies rendering, not real-engine execution.
+
+Master node now uses a larger robot icon. Glowing directional dashed links from Master animate only for working specialists with actual Master task dependencies in automatic runs; direct specialist runs do not falsely show Master dispatch. Reduced motion keeps links static.

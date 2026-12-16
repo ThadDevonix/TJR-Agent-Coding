@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
 import {
   ImagePlus,
+  Bot,
   Activity,
   ArrowUpRight,
   Box,
@@ -79,6 +80,128 @@ function Empty({ title, children }: { title: string; children?: React.ReactNode 
       <Box size={28} />
       <h3>{title}</h3>
       <p>{children}</p>
+    </div>
+  );
+}
+function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
+  const members = agents.filter((agent) => agent.id !== 'master');
+  const status = (id: string) => {
+    const tasks = run?.tasks.filter((task) => task.agentId === id) ?? [];
+    if (tasks.some((task) => task.status === 'working')) return 'working';
+    if (tasks.some((task) => task.status === 'failed')) return 'failed';
+    if (tasks.length && tasks.every((task) => task.status === 'completed')) return 'completed';
+    return tasks.length ? 'queued' : 'idle';
+  };
+  const label = (agent: Agent) => (
+    <div
+      className={
+        'network-agent network-' +
+        status(agent.id) +
+        (agent.id === 'master' ? ' network-master' : '')
+      }
+      title={agent.name}
+    >
+      <span className="network-avatar">
+        {agent.id === 'master' ? <Bot size={30} strokeWidth={1.6} /> : <Box size={18} />}
+      </span>
+      <span>{agent.name.replace(/ Agent| Developer| Engineer/g, '')}</span>
+      <small>
+        {!agent.enabled
+          ? 'ปิดใช้งาน'
+          : (
+              {
+                working: 'กำลังทำงาน',
+                completed: 'เสร็จแล้ว',
+                failed: 'ไม่สำเร็จ',
+                queued: 'รอทำงาน',
+                idle: 'พร้อม',
+              } as Record<string, string>
+            )[status(agent.id)]}
+      </small>
+    </div>
+  );
+  const master = agents.find((agent) => agent.id === 'master');
+  const nodes = [
+    ...(master
+      ? [
+          {
+            id: master.id,
+            position: { x: 310, y: 250 },
+            data: { label: label(master) },
+            className: 'network-node',
+          },
+        ]
+      : []),
+    ...members.map((agent, index) => {
+      const angle = (index / Math.max(1, members.length)) * Math.PI * 2 - Math.PI / 2;
+      return {
+        id: agent.id,
+        position: { x: 310 + Math.cos(angle) * 290, y: 250 + Math.sin(angle) * 240 },
+        data: { label: label(agent) },
+        className: 'network-node',
+      };
+    }),
+  ];
+  const dependencies =
+    run?.tasks.flatMap((task) =>
+      task.dependencies
+        .map((id) => {
+          const parent = run.tasks.find((candidate) => candidate.id === id);
+          return parent && parent.agentId !== task.agentId
+            ? { source: parent.agentId, target: task.agentId }
+            : null;
+        })
+        .filter((edge) => edge !== null),
+    ) ?? [];
+  const links = [
+    ...(master ? members.map((agent) => ({ source: master.id, target: agent.id })) : []),
+    ...dependencies,
+  ];
+  const uniqueLinks = [
+    ...new Map(links.map((edge) => [edge.source + ':' + edge.target, edge])).values(),
+  ];
+  return (
+    <div className="agent-network" aria-label="แผนผัง Agent ทั้งทีม">
+      <svg viewBox="-10 -10 740 610" role="img" aria-label="Agent และเส้นเชื่อมการทำงาน">
+        {uniqueLinks.map((edge) => {
+          const source = nodes.find((node) => node.id === edge.source);
+          const target = nodes.find((node) => node.id === edge.target);
+          if (!source || !target) return null;
+          const delegated =
+            run?.mode === 'automatic' &&
+            dependencies.some(
+              (dependency) =>
+                dependency.source === edge.source && dependency.target === edge.target,
+            );
+          const active =
+            status(edge.target) === 'working' && (edge.source !== 'master' || delegated);
+          return (
+            <line
+              key={edge.source + ':' + edge.target}
+              x1={source.position.x + 45}
+              y1={source.position.y + 20}
+              x2={target.position.x + 45}
+              y2={target.position.y + 20}
+              className={
+                'network-link' +
+                (active ? ' network-link-active' : '') +
+                (active && edge.source === 'master' ? ' master-dispatch' : '')
+              }
+            />
+          );
+        })}
+        {nodes.map((node) => (
+          <foreignObject
+            key={node.id}
+            x={node.position.x}
+            y={node.position.y}
+            width="90"
+            height="80"
+          >
+            {node.data.label}
+          </foreignObject>
+        ))}
+      </svg>
     </div>
   );
 }
@@ -201,6 +324,37 @@ export default function App() {
     data?.runs
       .filter((r) => r.projectId === projectId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const liveActivity = events
+    .filter(
+      (event) =>
+        event.runId === visibleRun?.id &&
+        [
+          'command.started',
+          'command.output',
+          'command.completed',
+          'agent.output',
+          'runtime.stderr',
+          'runtime.error',
+          'tool.started',
+          'tool.completed',
+          'file.created',
+          'file.modified',
+          'file.deleted',
+          'task.started',
+          'task.completed',
+          'task.failed',
+        ].includes(event.type),
+    )
+    .slice(-80);
+  const liveFeed = useRef<HTMLDivElement>(null);
+  const [followActivity, setFollowActivity] = useState(true);
+  useEffect(() => {
+    setFollowActivity(true);
+  }, [visibleRun?.id]);
+  useLayoutEffect(() => {
+    if (followActivity && liveFeed.current)
+      liveFeed.current.scrollTop = liveFeed.current.scrollHeight;
+  }, [liveActivity.at(-1)?.seq, visibleRun?.id, followActivity, nav]);
   const task = run?.tasks.find((t) => t.id === taskId);
   const selectedAgent = data?.agents.find((a) => a.id === (task?.agentId || agentId));
   const tasks = data?.runs.flatMap((r) => r.tasks) ?? [];
@@ -615,8 +769,14 @@ export default function App() {
                     </small>
                   </form>
                   {visibleRun && (
-                    <section className="command-feedback" aria-label="สถานะและผลลัพธ์งาน">
-                      <div role="status" aria-live="polite">
+                    <section
+                      className={
+                        'command-feedback' +
+                        (visibleRun.status === 'working' ? ' agent-active' : '')
+                      }
+                      aria-label="สถานะและผลลัพธ์งาน"
+                    >
+                      <div className="agent-run-status" role="status" aria-live="polite">
                         <h3>
                           {(
                             {
@@ -657,26 +817,104 @@ export default function App() {
                           </button>
                         </>
                       )}
-                      <h3>รายละเอียดการทำงานของ Agent</h3>
-                      {visibleRun.tasks.map((task) => (
-                        <article key={task.id}>
-                          <strong>{task.title}</strong>
+                      <div className="agent-live-heading">
+                        <h3>Agent · การทำงานสด</h3>
+                        {visibleRun.status === 'working' && (
+                          <span className="agent-working-badge" role="status">
+                            กำลังทำงาน
+                            <span className="working-dots" aria-hidden="true">
+                              <i>.</i>
+                              <i>.</i>
+                              <i>.</i>
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      <AgentNetwork agents={data.agents} run={visibleRun} />
+                      <button
+                        type="button"
+                        className="secondary live-follow-button"
+                        onClick={() => setFollowActivity((current) => !current)}
+                      >
+                        {followActivity ? 'หยุดเลื่อนชั่วคราว' : 'ติดตามข้อความล่าสุด'}
+                      </button>
+                      <div
+                        className="agent-live-feed"
+                        ref={liveFeed}
+                        role="log"
+                        aria-label="กิจกรรม Agent แบบเรียลไทม์"
+                      >
+                        {!liveActivity.length && (
                           <p>
-                            {(
-                              {
-                                queued: 'รอทำงาน',
-                                working: 'กำลังทำงาน',
-                                completed: 'เสร็จแล้ว',
-                                failed: 'ไม่สำเร็จ',
-                                blocked: 'ติดขัดจากงานก่อนหน้า',
-                                cancelled: 'ยกเลิกแล้ว',
-                              } as Record<string, string>
-                            )[task.status] ?? task.status}
+                            {visibleRun.status === 'working'
+                              ? 'กำลังรอข้อความหรือคำสั่งจาก Engine…'
+                              : 'กิจกรรมจะแสดงเมื่อ Agent เริ่มทำงาน'}
                           </p>
-                          {task.error && <p role="alert">{task.error}</p>}
-                          {task.output && <pre>{task.output}</pre>}
-                        </article>
-                      ))}
+                        )}
+                        {liveActivity.map((event) => (
+                          <div className="live-event" data-event-type={event.type} key={event.id}>
+                            <div>
+                              <time>{new Date(event.timestamp).toLocaleTimeString('th-TH')}</time> ·{' '}
+                              <strong>
+                                {data.agents.find((agent) => agent.id === event.agentId)?.name ??
+                                  event.agentId ??
+                                  'Agent'}
+                              </strong>{' '}
+                            </div>
+                            <pre>
+                              {[
+                                event.payload.command,
+                                event.payload.output,
+                                event.payload.text,
+                                event.payload.message,
+                                event.payload.path,
+                                event.payload.title,
+                              ]
+                                .filter((value) => typeof value === 'string' && value)
+                                .join('\n') ||
+                                (event.payload.item
+                                  ? JSON.stringify(event.payload.item, null, 2)
+                                  : event.type)}
+                            </pre>
+                          </div>
+                        ))}
+                      </div>
+                      <details className="network-task-details">
+                        <summary>รายละเอียดงาน</summary>
+                        <h3>รายละเอียดงาน</h3>
+                        {visibleRun.tasks.map((task) => (
+                          <article
+                            className="agent-task-card"
+                            key={task.id}
+                            data-status={task.status}
+                          >
+                            <strong>
+                              {data.agents.find((agent) => agent.id === task.agentId)?.name ??
+                                task.agentId}{' '}
+                              · {task.title}
+                            </strong>
+                            <p>
+                              {(
+                                {
+                                  queued: 'รอทำงาน',
+                                  working: 'กำลังทำงาน',
+                                  completed: 'เสร็จแล้ว',
+                                  failed: 'ไม่สำเร็จ',
+                                  blocked: 'ติดขัดจากงานก่อนหน้า',
+                                  cancelled: 'ยกเลิกแล้ว',
+                                } as Record<string, string>
+                              )[task.status] ?? task.status}
+                            </p>
+                            {task.error && <p role="alert">{task.error}</p>}
+                            {task.output && (
+                              <details>
+                                <summary>ดูผลการทำงาน</summary>
+                                <pre>{task.output}</pre>
+                              </details>
+                            )}
+                          </article>
+                        ))}
+                      </details>
                     </section>
                   )}
                   {visibleRun ? (
@@ -717,6 +955,7 @@ export default function App() {
                   {!visibleRun && (
                     <aside className="command-feedback agent-idle">
                       <h3>Agent</h3>
+                      <AgentNetwork agents={data.agents} />
                       <p>ยังไม่มีงาน เมื่อส่งคำสั่งแล้วจะแสดงรายละเอียดการทำงานที่นี่</p>
                     </aside>
                   )}

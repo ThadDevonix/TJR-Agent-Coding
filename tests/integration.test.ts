@@ -95,7 +95,7 @@ describe('local API and scheduler', () => {
       response = await request('POST', '/api/runs', {
         projectId: p.id,
         prompt: 'Build and verify a feature',
-        permission: 'read-only',
+        permission: 'workspace-write',
       });
       const run = response.json();
       await delay(350);
@@ -112,6 +112,20 @@ describe('local API and scheduler', () => {
       const calls = provider.calls;
       await request('GET', '/api/events?runId=' + run.id);
       expect(provider.calls).toBe(calls);
+      const question = (
+        await request('POST', '/api/runs', {
+          projectId: p.id,
+          prompt: 'หน้าหลักมีอะไรบ้าง',
+          permission: 'read-only',
+        })
+      ).json();
+      expect(question.tasks).toHaveLength(1);
+      expect(question.tasks[0].agentId).toBe('frontend');
+      await request('POST', `/api/runs/${question.id}/approval`, { approved: true });
+      await waitFor(() => ctx.store.get<Run>('runs', question.id)?.status === 'completed');
+      expect(provider.calls).toBe(calls + 1);
+      expect(provider.executions.at(-1)).toEqual({ permission: 'read-only', planning: false });
+
       await writeFile(path.join(p.path, 'hello.ts'), 'export const answer=42;');
       expect(
         (await request('GET', `/api/projects/${p.id}/file?path=hello.ts`)).json().content,

@@ -2,7 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { validatePlan } from '../packages/orchestrator/src/index';
+import {
+  selectSmallTaskAgent,
+  selectQuestionAgent,
+  validatePlan,
+} from '../packages/orchestrator/src/index';
 import { scopedPath, redact, listFiles, within } from '../packages/security/src/index';
 import { translateEvent } from '../packages/providers/src/index';
 import { Store } from '../apps/server/src/store';
@@ -95,5 +99,31 @@ describe('runtime evidence', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('question routing', () => {
+  it('routes Thai UI questions and backend questions without a planner', () => {
+    expect(selectQuestionAgent('หน้าหลักมีอะไรบ้าง', ['master', 'frontend', 'backend'])).toBe(
+      'frontend',
+    );
+    expect(selectQuestionAgent('API นี้ทำอะไร', ['master', 'frontend', 'backend'])).toBe('backend');
+  });
+  it('uses enabled specialists and returns no selection if only Master is enabled', () => {
+    expect(selectQuestionAgent('หน้าหลักมีอะไรบ้าง', ['master', 'architect'])).toBe('architect');
+    expect(selectQuestionAgent('hello', ['master'])).toBeUndefined();
+  });
+});
+
+describe('small implementation routing', () => {
+  it('routes bounded UI work directly', () => {
+    expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['frontend', 'master'])).toBe('frontend');
+    expect(selectSmallTaskAgent('เปลี่ยนสีปุ่ม', ['frontend'])).toBe('frontend');
+  });
+  it('leaves cross-service, unknown and unavailable work to planning', () => {
+    expect(selectSmallTaskAgent('ทำปุ่มค้นหาเชื่อม API', ['frontend'])).toBeUndefined();
+    expect(selectSmallTaskAgent('ทำปุ่มทุกหน้าทั้งระบบ', ['frontend'])).toBeUndefined();
+    expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['master'])).toBeUndefined();
+    expect(selectSmallTaskAgent('Build a feature', ['frontend'])).toBeUndefined();
   });
 });
