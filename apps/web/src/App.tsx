@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
 import {
   ImagePlus,
-  Bot,
   Activity,
   ArrowUpRight,
   Box,
@@ -102,7 +101,36 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
       title={agent.name}
     >
       <span className="network-avatar">
-        {agent.id === 'master' ? <Bot size={30} strokeWidth={1.6} /> : <Box size={18} />}
+        {agent.id === 'master' ? (
+          <svg className="master-humanoid" viewBox="0 0 80 108" role="img" aria-label="หุ่น AI ทรงคน">
+            <g
+              fill="var(--command-bg)"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            >
+              <path d="M40 7V2M36 2h8" />
+              <rect x="24" y="10" width="32" height="25" rx="9" />
+              <path d="M34 35v6h12v-6" />
+              <path d="M25 41h30l5 29-10 7H30l-10-7Z" />
+              <path d="m23 44-9 5-5 23 7 3 10-22M57 44l9 5 5 23-7 3-10-22" />
+              <path d="m31 77-4 24h10l3-22 3 22h10l-4-24M26 102h12M42 102h12" />
+            </g>
+            <g fill="currentColor">
+              <rect x="30" y="19" width="7" height="4" rx="2" />
+              <rect x="43" y="19" width="7" height="4" rx="2" />
+              <circle cx="40" cy="55" r="5" />
+            </g>
+            <path
+              d="M35 28h10M32 66h16"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : (
+          <Box size={18} />
+        )}
       </span>
       <span>{agent.name.replace(/ Agent| Developer| Engineer/g, '')}</span>
       <small>
@@ -193,10 +221,10 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
         {nodes.map((node) => (
           <foreignObject
             key={node.id}
-            x={node.position.x}
-            y={node.position.y}
-            width="90"
-            height="80"
+            x={node.position.x - (node.id === 'master' ? 25 : 0)}
+            y={node.position.y - (node.id === 'master' ? 40 : 0)}
+            width={node.id === 'master' ? 140 : 90}
+            height={node.id === 'master' ? 160 : 80}
           >
             {node.data.label}
           </foreignObject>

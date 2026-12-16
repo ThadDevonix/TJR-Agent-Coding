@@ -2143,3 +2143,71 @@ dd {
     animation: none;
   }
 }
+
+.network-master .network-avatar {
+  width: 80px;
+  height: 108px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.master-humanoid {
+  width: 80px;
+  height: 108px;
+  filter: drop-shadow(0 0 5px #609ff455);
+}
+.network-master.network-working .network-avatar {
+  animation: none;
+}
+.network-master.network-working .master-humanoid {
+  animation: humanoid-light 1.6s ease-in-out infinite;
+}
+@keyframes humanoid-light {
+  50% {
+    filter: drop-shadow(0 0 12px #54d8fa);
+  }
+}
+.project-target .command-label {
+  font-size: 12px;
+}
+.project-target .command-label > span {
+  font-size: 9px;
+}
+.command-workspace .work-modes {
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+.command-workspace .work-modes legend {
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+.command-workspace .work-mode {
+  padding: 6px 8px;
+  gap: 7px;
+}
+.command-workspace .work-mode strong {
+  font-size: 11px;
+}
+.command-workspace .work-mode small {
+  font-size: 10px;
+  margin-top: 2px;
+}
+.command-workspace .start-work {
+  gap: 8px;
+}
+.command-workspace .start-work .primary {
+  min-height: 30px;
+  min-width: 0;
+  width: auto;
+  padding: 5px 12px;
+  font-size: 11px;
+}
+.command-workspace .start-work small {
+  font-size: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .network-master.network-working .master-humanoid {
+    animation: none;
+  }
+}

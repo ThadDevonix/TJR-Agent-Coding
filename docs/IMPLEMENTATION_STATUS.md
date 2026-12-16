@@ -133,3 +133,5 @@ Right panel shows all configured Agents around Master, with actual working nodes
 Agent graph blank-render fix: replaced the network React Flow instance with a responsive SVG and HTML node labels, avoiding viewport initialization. Production build passed. A Chromium test with explicitly mocked run state verified 17 Agent nodes, one visible working Frontend node, and one active link; screenshot inspected. This verifies rendering, not real-engine execution.
 
 Master node now uses a larger robot icon. Glowing directional dashed links from Master animate only for working specialists with actual Master task dependencies in automatic runs; direct specialist runs do not falsely show Master dispatch. Reduced motion keeps links static.
+
+Master avatar updated to a larger full-body humanoid SVG with head, torso, arms and legs; left prompt heading, mode cards and start button compacted. Existing dispatch animation retained.
