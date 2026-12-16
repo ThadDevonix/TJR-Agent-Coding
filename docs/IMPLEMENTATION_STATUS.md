@@ -159,3 +159,11 @@ A Claude run on a real project crashed the server: redaction ran on serialized J
 ### Reload persistence and server-offline banner
 
 The selected project and the unsent prompt draft are remembered per browser (localStorage) and restored after a reload; a remembered project that no longer exists is cleared. A red sticky banner appears when the server has been unreachable (event stream down or state requests failing) for 3 seconds and disappears once it reconnects; network failures no longer repeat as error messages every poll. Verified with Playwright using mocked API state and aborted API requests; not tested against a real server crash in the browser.
+
+### Decision roles in runtime prompts
+
+Planning, read-only answers and implementation prompts now explicitly treat the user as product decision maker and Master as coordinator. Opinion questions request a direct recommendation with reasons, without invented Master approval; implementation remains subject to existing permission and execution policy. Model compliance is not guaranteed; real-engine behavior has not been verified.
+
+### Follow-up conversation context
+
+Executions now receive up to four earlier runs from the same project, including requests, task status and bounded specialist outputs/errors; Master planning JSON is excluded. Current policy/request takes precedence over untrusted history. Previous images are names only and may need reattachment. This is bounded project history, not full session resume; parallel runs and older/truncated context may need clarification. Real-model follow-up behavior remains unverified.

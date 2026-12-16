@@ -1,3 +1,5 @@
+import { conversationContext } from '../packages/orchestrator/src/index';
+import type { Run } from '../packages/shared/src/types';
 import { describe, it, expect } from 'vitest';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -190,5 +192,34 @@ describe('claude engine', () => {
     expect(modelFor('claude', 'gpt-5')).toBeUndefined();
     expect(modelFor('claude', 'sonnet')).toBe('sonnet');
     expect(modelFor('codex', 'claude-opus-5-5')).toBeUndefined();
+  });
+});
+
+describe('conversation context', () => {
+  it('includes earlier project replies but excludes other projects, future runs and Master planning', () => {
+    const current = { id: 'now', projectId: 'p', createdAt: '2026-12-17T02:00:00Z' } as Run;
+    const previous = {
+      id: 'old',
+      projectId: 'p',
+      createdAt: '2026-12-17T01:00:00Z',
+      prompt: 'สีไหนดี',
+      status: 'completed',
+      mode: 'automatic',
+      tasks: [
+        { agentId: 'master', output: 'PLAN_JSON' },
+        { agentId: 'frontend', status: 'completed', output: 'แนะนำสีฟ้า' },
+      ],
+    } as Run;
+    const context = conversationContext(
+      [
+        previous,
+        { ...previous, id: 'other', projectId: 'q', prompt: 'OTHER_PROJECT' },
+        { ...previous, id: 'future', createdAt: '2026-12-18', prompt: 'FUTURE' },
+        current,
+      ],
+      current,
+    );
+    expect(context).toContain('แนะนำสีฟ้า');
+    expect(context).not.toMatch(/PLAN_JSON|OTHER_PROJECT|FUTURE/);
   });
 });
