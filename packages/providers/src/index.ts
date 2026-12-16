@@ -1,7 +1,11 @@
+import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import type { EngineStatus } from '../../shared/src/types.js';
+import type { ImageAttachment, EngineStatus } from '../../shared/src/types.js';
 export interface Execution {
+  images?: ImageAttachment[];
   workspace: string;
   prompt: string;
   permission: 'read-only' | 'workspace-write';
@@ -121,7 +125,38 @@ export class CodexProvider implements Provider {
       };
     }
   }
-  execute(o: Execution): Promise<{ output: string; threadId?: string }> {
+  async execute(o: Execution): Promise<{ output: string; threadId?: string }> {
+    const directory = await mkdtemp(path.join(tmpdir(), 'tjr-images-'));
+    try {
+      const root = await realpath(directory);
+      const images: string[] = [];
+      for (const [index, image] of (o.images ?? []).entries()) {
+        const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
+          image.dataUrl,
+        );
+        if (!match) throw new Error('Invalid image attachment');
+        const data = Buffer.from(match[2], 'base64');
+        if (data.length > 5 * 1024 * 1024) throw new Error('Image exceeds 5 MB');
+        const valid =
+          match[1] === 'png'
+            ? data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+            : match[1] === 'jpeg'
+              ? data[0] === 255 && data[1] === 216 && data[2] === 255
+              : data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP';
+        if (!valid) throw new Error('Image content does not match its type');
+        const file = path.join(root, `${index}.${match[1]}`);
+        await writeFile(file, data, { mode: 0o600, flag: 'wx' });
+        images.push(await realpath(file));
+      }
+      return await this.executeWithImages(o, images);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+  private executeWithImages(
+    o: Execution,
+    images: string[],
+  ): Promise<{ output: string; threadId?: string }> {
     return new Promise((resolve, reject) => {
       const args = [
         'exec',
@@ -135,6 +170,7 @@ export class CodexProvider implements Provider {
       ];
       if (o.model) args.push('--model', o.model);
       if (o.schema) args.push('--output-schema', o.schema);
+      for (const file of images) args.push('--image', file);
       args.push('-');
       const child = spawn(binary(), args, {
         cwd: o.workspace,

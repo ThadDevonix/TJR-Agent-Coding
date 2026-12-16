@@ -65,3 +65,7 @@ The Codex sandbox is **not strict per-project read isolation**. Prompt instructi
 Git was initially blocked by the unaccepted Xcode license. On the user-requested recheck, Apple Git 2.54.0 works and the local feature branch `feat/agent-studio-mvp` was created for the implementation commit. GitHub metadata reported push/admin permission, but an earlier connector branch-creation attempt returned **403 Resource not accessible by integration**. No remote branch or PR has been created. No main push, merge, production deployment or force push is performed.
 
 To verify the Git UI now that CLI access is restored: open a disposable Git repository, modify a tracked file, inspect Diff and branch/status, and confirm the displayed diff matches `git diff HEAD`. Then test new/open/rename/archive, custom agent editing, replay controls and theme/layout persistence manually. Windows/Linux require their own filesystem, process cancellation and CLI sandbox tests.
+
+### Image references in task prompts
+
+Implemented PNG/JPEG/WebP selection and drag/drop, previews and removal (3 images, 5 MB each). Images persist with runs and reach every task through Provider; Codex receives temporary files via --image, removed after execution. MIME signatures are checked before execution. Build and existing tests passed; real image-to-UI execution and browser interaction have not been verified. Other document formats are not supported.

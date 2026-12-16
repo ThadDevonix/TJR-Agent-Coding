@@ -32,6 +32,7 @@ import Editor from './CodeViewer';
 import { ReactFlow, Background, Controls, MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type {
+  ImageAttachment,
   Agent,
   EngineStatus,
   Project,
@@ -99,6 +100,40 @@ export default function App() {
   const [localPath, setLocalPath] = useState('');
   const [createNew, setCreateNew] = useState(true);
   const [prompt, setPrompt] = useState('');
+  const [images, setImages] = useState<ImageAttachment[]>([]);
+  const [imageError, setImageError] = useState('');
+  const [loadingImages, setLoadingImages] = useState(false);
+  async function attachImages(files: File[]) {
+    setImageError('');
+    if (files.length + images.length > 3) {
+      setImageError('แนบได้สูงสุด 3 รูป');
+      return;
+    }
+    setLoadingImages(true);
+    try {
+      const next = await Promise.all(
+        files.map(async (file) => {
+          if (
+            !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+            file.size > 5 * 1024 * 1024
+          )
+            throw new Error('รองรับ PNG, JPEG, WebP ขนาดไม่เกิน 5 MB ต่อรูป');
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error('อ่านรูปไม่สำเร็จ'));
+            reader.readAsDataURL(file);
+          });
+          return { name: file.name.slice(0, 200), dataUrl };
+        }),
+      );
+      setImages((current) => [...current, ...next].slice(0, 3));
+    } catch (error) {
+      setImageError((error as Error).message);
+    } finally {
+      setLoadingImages(false);
+    }
+  }
   const [permission, setPermission] = useState<'read-only' | 'workspace-write'>('read-only');
   const [manual, setManual] = useState<string[]>([]);
   const [files, setFiles] = useState<string[]>([]);
@@ -896,11 +931,13 @@ export default function App() {
                           const created = await api<Run>('/runs', 'POST', {
                             projectId,
                             prompt,
+                            images,
                             permission,
                             agentIds: manual,
                           });
                           setRunId(created.id);
                           setPrompt('');
+                          setImages([]);
                           setNav('Approval Center');
                         });
                       }}
@@ -909,6 +946,13 @@ export default function App() {
                         <Command size={15} /> MASTER AGENT <span>TH / EN</span>
                       </div>
                       <textarea
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (!loadingImages) void attachImages(Array.from(e.dataTransfer.files));
+                    }}
                         aria-label="Task prompt"
                         placeholder="Describe what you want to build or fix… / สั่งงานทีม Agent"
                         value={prompt}
@@ -916,6 +960,42 @@ export default function App() {
                         required
                         maxLength={10000}
                       />
+                  <div className="image-attachments">
+                    <label>
+                      แนบรูปตัวอย่าง (สูงสุด 3 รูป · รูปละ 5 MB)
+                      <input
+                        aria-label="แนบรูปตัวอย่าง"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        multiple
+                        disabled={loadingImages}
+                        onChange={(e) => {
+                          void attachImages(Array.from(e.target.files ?? []));
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {loadingImages && <p role="status">กำลังอ่านรูป…</p>}
+                    {imageError && <p role="alert">{imageError}</p>}
+                    {images.map((image, index) => (
+                      <div key={index}>
+                        <img
+                          src={image.dataUrl}
+                          alt={image.name}
+                          style={{ maxWidth: 160, maxHeight: 100 }}
+                        />
+                        <span>{image.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setImages((current) => current.filter((_, i) => i !== index))
+                          }
+                        >
+                          ลบรูป
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                       <div className="command-options">
                         <div>
                           <select
@@ -960,7 +1040,7 @@ export default function App() {
                         </div>
                         <button
                           className="primary"
-                          disabled={busy || !projectId || !prompt.trim()}
+                          disabled={busy || loadingImages || !projectId || !prompt.trim()}
                           type="submit"
                         >
                           Create run <ArrowUpRight size={15} />

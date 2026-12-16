@@ -46,7 +46,7 @@ const settingsSchema = z.object({
 export async function createApp(
   options: { dataDir?: string; provider?: Provider; projectsDir?: string } = {},
 ) {
-  const app = Fastify({ logger: false, bodyLimit: 256 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 15 * 1024 * 1024 });
   const store = new Store(
     options.dataDir ?? process.env.STUDIO_DATA_DIR ?? path.resolve('.studio'),
   );
@@ -227,6 +227,18 @@ export async function createApp(
     const body = z
       .object({
         projectId: text,
+        images: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(200),
+              dataUrl: z
+                .string()
+                .max(7_000_000)
+                .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/),
+            }),
+          )
+          .max(3)
+          .default([]),
         prompt: text,
         permission: z.enum(['read-only', 'workspace-write']).default('read-only'),
         agentIds: z.array(z.string()).max(12).default([]),
@@ -239,7 +251,7 @@ export async function createApp(
       100
     )
       throw new Error('Queue is full');
-    return orchestrator.create(p, body.prompt, body.permission, body.agentIds);
+    return orchestrator.create(p, body.prompt, body.permission, body.agentIds, body.images);
   });
   app.post('/api/runs/:id/approval', async (req) => {
     orchestrator.approve(

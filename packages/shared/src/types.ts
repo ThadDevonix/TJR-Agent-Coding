@@ -38,7 +38,12 @@ export interface Task {
   endedAt?: string;
   error?: string;
 }
+export interface ImageAttachment {
+  name: string;
+  dataUrl: string;
+}
 export interface Run {
+  images?: ImageAttachment[];
   id: string;
   projectId: string;
   prompt: string;
