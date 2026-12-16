@@ -10,7 +10,11 @@ import {
   validatePlan,
 } from '../packages/orchestrator/src/index';
 import { scopedPath, redact, redactValue, listFiles, within } from '../packages/security/src/index';
-import { translateEvent, translateClaudeEvent } from '../packages/providers/src/index';
+import {
+  translateEvent,
+  translateClaudeEvent,
+  claudeSchema,
+} from '../packages/providers/src/index';
 import { modelFor } from '../packages/orchestrator/src/index';
 import { Store } from '../apps/server/src/store';
 import { EventBus } from '../packages/event-system/src/index';
@@ -132,7 +136,7 @@ describe('question routing', () => {
 
 describe('small implementation routing', () => {
   it('routes bounded UI work directly', () => {
-    expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['frontend', 'master'])).toBe('frontend');
+    expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['frontend', 'master'])).toBeUndefined();
     expect(selectSmallTaskAgent('เปลี่ยนสีปุ่ม', ['frontend'])).toBe('frontend');
   });
   it('leaves cross-service, unknown and unavailable work to planning', () => {
@@ -140,7 +144,7 @@ describe('small implementation routing', () => {
     expect(selectSmallTaskAgent('ทำปุ่มทุกหน้าทั้งระบบ', ['frontend'])).toBeUndefined();
     expect(selectSmallTaskAgent('ทำปุ่มค้นหา', ['master'])).toBeUndefined();
     expect(selectSmallTaskAgent('Build a feature', ['frontend'])).toBeUndefined();
-    expect(selectSmallTaskAgent('เพิ่มช่องค้นหาในหน้าแรก', ['frontend'])).toBe('frontend');
+    expect(selectSmallTaskAgent('เพิ่มช่องค้นหาในหน้าแรก', ['frontend'])).toBeUndefined();
     expect(selectSmallTaskAgent('ทำปุ่มค้นหาทุกหน้า', ['frontend'])).toBeUndefined();
     expect(selectSmallTaskAgent('ทำช่องค้นหาที่ดึงจาก api', ['frontend'])).toBeUndefined();
   });
@@ -221,5 +225,18 @@ describe('conversation context', () => {
     );
     expect(context).toContain('แนะนำสีฟ้า');
     expect(context).not.toMatch(/PLAN_JSON|OTHER_PROJECT|FUTURE/);
+  });
+});
+describe('claude structured output', () => {
+  it('drops the draft 2020-12 declaration Claude Code rejects', () => {
+    const raw = JSON.stringify({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: { ok: { type: 'boolean' } },
+    });
+    expect(JSON.parse(claudeSchema(raw))).toEqual({
+      type: 'object',
+      properties: { ok: { type: 'boolean' } },
+    });
   });
 });

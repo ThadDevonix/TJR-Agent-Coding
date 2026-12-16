@@ -44,6 +44,13 @@ process.on('exit', () => {
       process.kill(-pid, 'SIGTERM');
     } catch {}
 });
+export function engineSpawnError(err: { code?: unknown } & Error, command: string): Error {
+  return err.code === 'ENOENT'
+    ? new Error(
+        `ไม่สามารถเริ่ม Engine (${command}): หาโปรแกรมไม่พบใน PATH ของเซิร์ฟเวอร์ หรือโฟลเดอร์ทำงานไม่มีอยู่แล้ว ตรวจโฟลเดอร์โปรเจกต์และกำหนด CODEX_BIN เป็นพาธเต็มของ Codex (ใช้ which codex ใน Terminal) แล้วเริ่มเซิร์ฟเวอร์ใหม่ จากนั้นลองงานอีกครั้ง`,
+      )
+    : err;
+}
 function capture(args: string[], command = binary(), env: NodeJS.ProcessEnv = codexEnv()) {
   return new Promise<string>((resolve, reject) => {
     execFile(
@@ -55,7 +62,13 @@ function capture(args: string[], command = binary(), env: NodeJS.ProcessEnv = co
         env,
       },
       (err, stdout, stderr) =>
-        err ? reject(new Error(stderr || err.message)) : resolve(stdout + stderr),
+        err
+          ? reject(
+              err.code === 'ENOENT'
+                ? engineSpawnError(err, command)
+                : new Error(stderr || err.message),
+            )
+          : resolve(stdout + stderr),
     );
   });
 }
@@ -274,7 +287,7 @@ export class CodexProvider implements Provider {
       };
       child.on('error', (err) => {
         cleanup();
-        reject(err);
+        reject(engineSpawnError(err, binary()));
       });
       child.on('close', (code) => {
         cleanup();
@@ -381,6 +394,14 @@ const claudeCapabilities = {
   rateLimits: false,
   strictReadIsolation: false,
 };
+/**
+ * Claude Code's --json-schema validator rejects schemas that declare the draft 2020-12
+ * meta-schema (as zod's toJSONSchema output does), so the declaration is dropped.
+ */
+export function claudeSchema(raw: string) {
+  const { $schema: _ignored, ...schema } = JSON.parse(raw);
+  return JSON.stringify(schema);
+}
 export class ClaudeProvider implements Provider {
   async status(): Promise<EngineStatus> {
     try {
@@ -413,7 +434,7 @@ export class ClaudeProvider implements Provider {
     }
   }
   async execute(o: Execution): Promise<{ output: string; threadId?: string }> {
-    const schema = o.schema ? await readFile(o.schema, 'utf8') : undefined;
+    const schema = o.schema ? claudeSchema(await readFile(o.schema, 'utf8')) : undefined;
     return withImageFiles(o.images, (images, directory) => this.run(o, schema, images, directory));
   }
   private run(

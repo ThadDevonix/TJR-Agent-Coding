@@ -167,3 +167,15 @@ Planning, read-only answers and implementation prompts now explicitly treat the 
 ### Follow-up conversation context
 
 Executions now receive up to four earlier runs from the same project, including requests, task status and bounded specialist outputs/errors; Master planning JSON is excluded. Current policy/request takes precedence over untrusted history. Previous images are names only and may need reattachment. This is bounded project history, not full session resume; parallel runs and older/truncated context may need clarification. Real-model follow-up behavior remains unverified.
+
+### Optional LAN access
+
+User-requested start:lan mode opts into non-loopback binding, serves built UI and prints private IPv4 URLs. Requires ephemeral generated Basic authentication for every route including SSE, retains exact Host/Origin and mutation-header checks. Normal start/dev remain loopback. HTTP is unencrypted and intended only for trusted private Wi-Fi, with no port forwarding. Phone/native Wi-Fi verification remains pending.
+
+Codex ENOENT failures now explain missing executable/server PATH or missing working directory, with CODEX_BIN/full-path and restart guidance. No automatic installation or credential access.
+
+### Feature planning and mandatory QA
+
+Direct write routing is now limited to cosmetic text/color/font/spacing edits. New functionality such as search goes through planning by default, which is instructed to cover requirements, design, implementation and testing. Non-cosmetic write requests automatically enable independent QA regardless of the optional UI flag and reject creation if QA is disabled; existing QA task dependency insertion handles review ordering. Manual specialist selections remain respected but feature QA is still required. Classification is heuristic and QA task completion is not a machine-enforced test-pass verdict.
+
+Feature work now requires enabled Reviewer and adds a review task when absent. Security is also required/added for keyword-matched API/auth/user-data/payment/upload/network work. Reviewer/Security run read-only even under a write grant. Existing planner review tasks are retained. This is heuristic coverage, not a guaranteed security verdict. Real-model review behavior remains unverified.

@@ -81,9 +81,9 @@ export function selectSmallTaskAgent(prompt: string, enabledIds: string[]): stri
   )
     return;
   const frontend =
-    /ปุ่ม|สี|ฟอนต์|ระยะห่าง|ขนาดตัวอักษร|ช่อง|ค้นหา|หน้า|ไอคอน|ข้อความ|เลย์เอาต์|button|font|spacing|input|search|icon|layout|placeholder/i.test(
+    /เปลี่ยนสี|ปรับสี|ฟอนต์|ระยะห่าง|ขนาดตัวอักษร|font|spacing|เปลี่ยนข้อความ|สีปุ่ม|button color|padding|margin/i.test(
       prompt,
-    );
+    ) && !/เพิ่ม|สร้าง|ฟีเจอร์|ระบบ|ค้นหา|feature|search|create|add/i.test(prompt);
   return frontend && enabledIds.includes('frontend') ? 'frontend' : undefined;
 }
 export function conversationContext(runs: Run[], current: Run): string {
@@ -184,6 +184,23 @@ export class Orchestrator {
       );
       if (selected) agentIds = [selected];
     }
+    const featureWork =
+      permission === 'workspace-write' && !selectSmallTaskAgent(prompt, ['frontend']);
+    if (featureWork && !this.store.agents.some((a) => a.id === 'qa' && a.enabled))
+      throw new Error('เปิด QA Agent ก่อนเริ่มฟีเจอร์ใหม่ เพื่อให้มีการตรวจงานหลังพัฒนา');
+    if (featureWork) {
+      const required = [
+        'reviewer',
+        ...(/api|ล็อกอิน|login|auth|ข้อมูลผู้|ชำระ|payment|upload|อัปโหลด|เครือข่าย|network|\blan\b/i.test(
+          prompt,
+        )
+          ? ['security']
+          : []),
+      ];
+      for (const id of required)
+        if (!this.store.agents.some((agent) => agent.id === id && agent.enabled))
+          throw new Error(`เปิด ${id} Agent ก่อนเริ่มงานนี้`);
+    }
     const master = this.store.agents.find((a) => a.id === 'master' && a.enabled);
     if (!agentIds.length && !master) throw new Error('Enable Master Agent for automatic planning');
     const run: Run = {
@@ -192,7 +209,9 @@ export class Orchestrator {
       prompt,
       images,
       engine,
-      ...(permission === 'workspace-write' && options.qaReview ? { qaReview: true } : {}),
+      ...(permission === 'workspace-write' && (options.qaReview || featureWork)
+        ? { qaReview: true }
+        : {}),
       ...(permission === 'read-only' && options.lightModel ? { lightModel: true } : {}),
       status: 'waiting_approval',
       createdAt: new Date().toISOString(),
@@ -245,6 +264,36 @@ export class Orchestrator {
   /** Appends one QA task after all non-QA work when the user asked for an independent review. */
   addQaReview(run: Run) {
     if (!run.qaReview || !this.store.agents.some((a) => a.id === 'qa' && a.enabled)) return;
+    const featureWork =
+      run.permission === 'workspace-write' && !selectSmallTaskAgent(run.prompt, ['frontend']);
+    if (featureWork) {
+      const roles = [
+        'reviewer',
+        ...(/api|ล็อกอิน|login|auth|ข้อมูลผู้|ชำระ|payment|upload|อัปโหลด|เครือข่าย|network|\blan\b/i.test(
+          run.prompt,
+        )
+          ? ['security']
+          : []),
+      ];
+      for (const role of roles) {
+        if (run.tasks.some((task) => task.agentId === role)) continue;
+        if (!this.store.agents.some((agent) => agent.id === role && agent.enabled))
+          throw new Error(`Required ${role} Agent unavailable`);
+        run.tasks.push({
+          id: randomUUID(),
+          runId: run.id,
+          agentId: role,
+          title: `${role}: ${run.prompt.slice(0, 90)}`,
+          instructions: `Independently review this implementation: ${run.prompt}. ${role === 'security' ? 'Check access control, input validation, secrets exposure and relevant vulnerabilities.' : 'Check correctness, regressions, maintainability and acceptance criteria.'} Do not modify product files. Report findings with evidence, actual checks and unverified items.`,
+          dependencies: run.tasks
+            .filter((task) => task.agentId !== 'master')
+            .map((task) => task.id),
+          status: 'queued',
+          attempt: 0,
+          output: '',
+        });
+      }
+    }
     const work = run.tasks.filter((t) => t.agentId !== 'master');
     if (!work.length || work.some((t) => t.agentId === 'qa')) return;
     const task: Task = {
@@ -406,10 +455,11 @@ export class Orchestrator {
       if (planning) {
         schema = path.join(this.store.directory, `plan-${run.id}.json`);
         writeFileSync(schema, JSON.stringify(z.toJSONSchema(planSchema)));
-        instruction = `${decisionPolicy}\nAnalyze the user request. Do not modify files or execute the requested implementation. Return a concise implementation DAG of at most 12 tasks. Use minimal relevant roles, no master tasks, and stable task IDs. Each task must include its own actionable instructions and dependencies. Do not schedule push, merge, production deployment or destructive operations. Allowed agents: ${JSON.stringify(this.store.agents.filter((a) => a.enabled && a.id !== 'master').map((a) => ({ id: a.id, role: a.role })))}\nUser request: ${run.prompt}`;
+        instruction = `${decisionPolicy}\nAnalyze the user request. Do not modify files or execute the requested implementation. Return a concise implementation DAG of at most 12 tasks. For new features, cover requirements and acceptance criteria, design (UI states and error/empty/loading behavior when relevant), implementation and independent QA in dependency order. Design may be done by the implementing specialist for modest work; use UI/UX or Architect for substantial work. Never omit testing to minimize the team. Use minimal relevant roles, no master tasks, and stable task IDs. Each task must include its own actionable instructions and dependencies. Do not schedule push, merge, production deployment or destructive operations. Allowed agents: ${JSON.stringify(this.store.agents.filter((a) => a.enabled && a.id !== 'master').map((a) => ({ id: a.id, role: a.role })))}\nUser request: ${run.prompt}`;
       }
       const effectivePermission =
         planning ||
+        ['reviewer', 'security'].includes(agent.id) ||
         (agent.permission === 'read-only' && !run.writeGrant?.agentIds.includes(agent.id))
           ? 'read-only'
           : run.permission;
@@ -464,10 +514,11 @@ export class Orchestrator {
           this.event(latest, next, 'task.created', { title: next.title });
           this.event(latest, next, 'task.assigned', { agentId: next.agentId });
         }
-        const review = this.addQaReview(latest);
-        if (review) {
+        const existingTaskIds = new Set(latest.tasks.map((item) => item.id));
+        this.addQaReview(latest);
+        for (const review of latest.tasks.filter((item) => !existingTaskIds.has(item.id))) {
           this.event(latest, review, 'task.created', { title: review.title });
-          this.event(latest, review, 'task.assigned', { agentId: 'qa' });
+          this.event(latest, review, 'task.assigned', { agentId: review.agentId });
         }
       }
       this.save(latest);

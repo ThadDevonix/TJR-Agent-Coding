@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
@@ -50,6 +51,7 @@ const settingsSchema = z.object({
 });
 export async function createApp(
   options: {
+    lanAccess?: { hosts: string[]; password: string };
     dataDir?: string;
     provider?: Provider;
     claudeProvider?: Provider;
@@ -73,8 +75,25 @@ export async function createApp(
   };
   app.addHook('onRequest', async (req, reply) => {
     const host = req.headers.host ?? '';
-    if (!/^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host))
-      return reply.code(403).send({ error: 'Local host required' });
+    const localHost = /^(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host);
+    const lanHost = options.lanAccess?.hosts.some(
+      (address) =>
+        host === address ||
+        host === `${address}:4317` ||
+        host === `${address}:${process.env.PORT || 4317}`,
+    );
+    if (!localHost && !lanHost) return reply.code(403).send({ error: 'Local host required' });
+    if (options.lanAccess) {
+      const expected = Buffer.from(
+        'Basic ' + Buffer.from('studio:' + options.lanAccess.password).toString('base64'),
+      );
+      const provided = Buffer.from(req.headers.authorization ?? '');
+      if (provided.length !== expected.length || !timingSafeEqual(provided, expected))
+        return reply
+          .header('WWW-Authenticate', 'Basic realm="TJR Agent Studio", charset="UTF-8"')
+          .code(401)
+          .send({ error: 'Sign in required' });
+    }
     const origin = req.headers.origin;
     if (origin) {
       let source: URL;

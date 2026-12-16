@@ -105,8 +105,8 @@ describe('local API and scheduler', () => {
       await request('POST', `/api/runs/${run.id}/approval`, { approved: true });
       await waitFor(() => ctx.store.get<Run>('runs', run.id)?.status === 'completed');
       const saved = ctx.store.get<Run>('runs', run.id)!;
-      expect(saved.tasks).toHaveLength(3);
-      expect(provider.calls).toBe(3);
+      expect(saved.tasks).toHaveLength(4);
+      expect(provider.calls).toBe(4);
       expect(provider.peak).toBe(1);
       expect(
         ctx.store.events(0, run.id).filter((e) => e.type === 'agent.message').length,
@@ -388,6 +388,7 @@ it('grants write access only after explicit run approval, without changing agent
       'read-only',
       'workspace-write',
       'workspace-write',
+      'read-only',
     ]);
     expect(ctx.store.agents).toEqual(originalAgents);
     expect(
@@ -496,16 +497,43 @@ it('answers quick questions lightly and adds an opt-in QA review after code chan
     const small = (
       await request('POST', '/api/runs', {
         projectId: p.id,
-        prompt: 'ทำปุ่มค้นหา',
+        prompt: 'เปลี่ยนสีปุ่ม',
         permission: 'workspace-write',
       })
     ).json();
     expect(small.tasks.map((t: any) => t.agentId)).toEqual(['frontend']);
+    const feature = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'เพิ่มระบบค้นหารถ',
+        permission: 'workspace-write',
+        qaReview: false,
+      })
+    ).json();
+    expect(feature.tasks[0].agentId).toBe('master');
+    expect(feature.qaReview).toBe(true);
+    const apiFeature = (
+      await request('POST', '/api/runs', {
+        projectId: p.id,
+        prompt: 'เพิ่ม API เช่ารถ',
+        permission: 'workspace-write',
+        agentIds: ['backend'],
+      })
+    ).json();
+    expect(apiFeature.tasks.map((task: any) => task.agentId)).toEqual([
+      'backend',
+      'reviewer',
+      'security',
+      'qa',
+    ]);
+    await request('POST', `/api/runs/${apiFeature.id}/approval`, { approved: false });
+
+    await request('POST', `/api/runs/${feature.id}/approval`, { approved: false });
 
     const reviewed = (
       await request('POST', '/api/runs', {
         projectId: p.id,
-        prompt: 'เพิ่มช่องค้นหาในหน้าแรก',
+        prompt: 'ปรับสีปุ่ม',
         permission: 'workspace-write',
         qaReview: true,
       })
@@ -521,6 +549,57 @@ it('answers quick questions lightly and adds an opt-in QA review after code chan
     expect(codex.requests).toHaveLength(2);
     expect(codex.requests[0].prompt).toContain('EXECUTION POLICY');
     expect(codex.requests[1].prompt).toContain('Independently verify');
+  } finally {
+    await ctx.app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('protects LAN routes and preserves host/origin checks', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tjr-lan-'));
+  const ctx = await createApp({
+    dataDir: dir,
+    provider: new TestProvider(),
+    lanAccess: { hosts: ['192.168.1.20'], password: 'test-only-password' },
+  });
+  const authorization = 'Basic ' + Buffer.from('studio:test-only-password').toString('base64');
+  try {
+    expect(
+      (await ctx.app.inject({ url: '/api/health', headers: { host: '192.168.1.20:4317' } }))
+        .statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await ctx.app.inject({
+          url: '/api/health',
+          headers: { host: '192.168.1.20:4317', authorization },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await ctx.app.inject({
+          url: '/api/health',
+          headers: { host: 'evil.example', authorization },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await ctx.app.inject({
+          url: '/api/health',
+          headers: { host: '192.168.1.20:4317', origin: 'http://evil.example', authorization },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await ctx.app.inject({
+          url: '/api/health',
+          headers: { host: '192.168.1.20:4317', origin: 'http://192.168.1.20:4317', authorization },
+        })
+      ).statusCode,
+    ).toBe(200);
   } finally {
     await ctx.app.close();
     await rm(dir, { recursive: true, force: true });
