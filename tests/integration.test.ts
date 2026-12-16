@@ -9,6 +9,7 @@ const headers = { host: '127.0.0.1:4317', 'x-studio-request': '1' };
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Test-only deterministic adapter. Never used by the application or cited as real engine evidence.
 class TestProvider implements Provider {
+  executions: { permission: Execution['permission']; planning: boolean }[] = [];
   calls = 0;
   active = 0;
   peak = 0;
@@ -25,6 +26,7 @@ class TestProvider implements Provider {
   }
   async execute(o: Execution) {
     this.calls++;
+    this.executions.push({ permission: o.permission, planning: !!o.schema });
     this.active++;
     this.peak = Math.max(this.peak, this.active);
     try {
@@ -245,6 +247,160 @@ it('honors the global concurrency limit across distinct projects', async () => {
       runs.every((r) => ctx.store.get<Run>('runs', r.id)?.status === 'completed'),
     );
     expect(provider.peak).toBe(2);
+  } finally {
+    await ctx.app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('validates a chosen folder without registering it and handles cancellation', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tjr-picker-'));
+  let cancelled = false;
+  let calls = 0;
+  const ctx = await createApp({
+    dataDir: path.join(dir, 'data'),
+    chooseWorkspace: async () => {
+      calls++;
+      return cancelled ? null : dir;
+    },
+  });
+  try {
+    const response = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/workspace/pick',
+      headers,
+      payload: {},
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ cancelled: false, name: path.basename(dir) });
+    expect(ctx.store.projects).toHaveLength(0);
+    cancelled = true;
+    expect(
+      (
+        await ctx.app.inject({ method: 'POST', url: '/api/workspace/pick', headers, payload: {} })
+      ).json(),
+    ).toEqual({ cancelled: true });
+    const before = calls;
+    expect(
+      (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/workspace/pick',
+          headers: { ...headers, origin: 'https://evil.example' },
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(calls).toBe(before);
+  } finally {
+    await ctx.app.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('opens a native-selected directory directly and reuses its existing identity', async () => {
+  const data = await mkdtemp(path.join(tmpdir(), 'tjr-open-data-'));
+  const workspace = await mkdtemp(path.join(tmpdir(), 'tjr-open-workspace-'));
+  let cancel = false;
+  const ctx = await createApp({
+    dataDir: data,
+    chooseWorkspace: async () => (cancel ? null : workspace),
+  });
+  try {
+    const open = () =>
+      ctx.app.inject({ method: 'POST', url: '/api/projects/open', headers, payload: {} });
+    const first = await open();
+    expect(first.statusCode).toBe(200);
+    const project = first.json().project;
+    expect(project.name).toBe(path.basename(workspace));
+    expect(ctx.store.projects).toHaveLength(1);
+    ctx.store.put('projects', project.id, {
+      ...project,
+      name: 'My existing name',
+      memory: 'Keep context',
+      archived: true,
+    });
+    const reused = (await open()).json().project;
+    expect(reused).toMatchObject({
+      id: project.id,
+      name: 'My existing name',
+      memory: 'Keep context',
+      archived: false,
+    });
+    expect(ctx.store.projects).toHaveLength(1);
+    cancel = true;
+    expect((await open()).json()).toEqual({ cancelled: true });
+    expect(ctx.store.projects).toHaveLength(1);
+  } finally {
+    await ctx.app.close();
+    await rm(data, { recursive: true, force: true });
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+it('grants write access only after explicit run approval, without changing agents or carrying it into retries', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tjr-run-grant-'));
+  const provider = new TestProvider();
+  const ctx = await createApp({
+    dataDir: path.join(dir, 'data'),
+    projectsDir: path.join(dir, 'projects'),
+    provider,
+  });
+  const approve = (id: string, grantWorkspaceWrite: boolean) =>
+    ctx.app.inject({
+      method: 'POST',
+      url: `/api/runs/${id}/approval`,
+      headers,
+      payload: { approved: true, grantWorkspaceWrite },
+    });
+  try {
+    const project = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers,
+        payload: { name: 'Scoped grant', create: true },
+      })
+    ).json();
+    const originalAgents = ctx.store.agents;
+    const run = ctx.orchestrator.create(project, 'Implement and verify', 'workspace-write', []);
+    await delay(350);
+    expect(provider.calls).toBe(0);
+    expect((await approve(run.id, true)).statusCode).toBe(200);
+    await waitFor(() => ctx.store.get<Run>('runs', run.id)?.status === 'completed');
+    expect(provider.executions.map((e) => e.permission)).toEqual([
+      'read-only',
+      'workspace-write',
+      'workspace-write',
+    ]);
+    expect(ctx.store.agents).toEqual(originalAgents);
+    expect(
+      ctx.store.events(0, run.id).find((e) => e.type === 'approval.resolved')?.payload.writeGrant,
+    ).toMatchObject({ agentIds: expect.arrayContaining(['backend', 'qa']) });
+    const plain = ctx.orchestrator.create(
+      project,
+      'Legacy approval without write grant',
+      'workspace-write',
+      ['qa'],
+    );
+    await approve(plain.id, false);
+    await waitFor(() => ctx.store.get<Run>('runs', plain.id)?.status === 'completed');
+    expect(provider.executions.at(-1)?.permission).toBe('read-only');
+    const readOnly = ctx.orchestrator.create(project, 'Read only', 'read-only', ['qa']);
+    expect((await approve(readOnly.id, true)).statusCode).toBe(400);
+    expect(ctx.store.get<Run>('runs', readOnly.id)?.status).toBe('waiting_approval');
+    ctx.orchestrator.approve(readOnly.id, false);
+    provider.fail = true;
+    const failed = ctx.orchestrator.create(project, 'Try scoped change', 'workspace-write', ['qa']);
+    await approve(failed.id, true);
+    await waitFor(() => ctx.store.get<Run>('runs', failed.id)?.status === 'failed');
+    ctx.orchestrator.retry(failed.id, failed.tasks[0].id);
+    expect(ctx.store.get<Run>('runs', failed.id)?.writeGrant).toBeUndefined();
+    provider.fail = false;
+    await approve(failed.id, false);
+    await waitFor(() => ctx.store.get<Run>('runs', failed.id)?.status === 'completed');
+    expect(provider.executions.at(-1)?.permission).toBe('read-only');
+    expect(ctx.store.agents).toEqual(originalAgents);
   } finally {
     await ctx.app.close();
     await rm(dir, { recursive: true, force: true });

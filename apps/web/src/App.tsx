@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import {
+  ImagePlus,
   Activity,
   ArrowUpRight,
   Box,
@@ -195,6 +196,11 @@ export default function App() {
   }, [layout]);
   const project = data?.projects.find((p) => p.id === projectId);
   const run = data?.runs.find((r) => r.id === runId);
+  const visibleRun =
+    data?.runs.find((r) => r.id === runId && r.projectId === projectId) ??
+    data?.runs
+      .filter((r) => r.projectId === projectId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const task = run?.tasks.find((t) => t.id === taskId);
   const selectedAgent = data?.agents.find((a) => a.id === (task?.agentId || agentId));
   const tasks = data?.runs.flatMap((r) => r.tasks) ?? [];
@@ -207,10 +213,6 @@ export default function App() {
     taskId ? e.taskId === taskId : e.agentId === agentId,
   );
   const approvals = data?.runs.filter((r) => r.status === 'waiting_approval') ?? [];
-  useEffect(() => {
-    if (!projectId && data?.projects.length)
-      setProjectId(data.projects.find((p) => !p.archived)?.id || '');
-  }, [data, projectId]);
   useEffect(() => {
     setRunId('');
     setTaskId('');
@@ -425,47 +427,300 @@ export default function App() {
           <Empty title="Connecting to local server">Start the backend with npm run dev.</Empty>
         ) : (
           <>
-            {nav === 'Dashboard' && (
-              <section className="stats">
-                {[
-                  {
-                    label: 'Total projects',
-                    value: data.projects.length,
-                    icon: Folder,
-                    to: 'Projects',
-                    detail: `${data.projects.filter((p) => !p.archived).length} active workspaces`,
-                  },
-                  {
-                    label: 'Agents working',
-                    value: working,
-                    icon: Layers,
-                    to: 'Agent Teams',
-                    detail: `${data.agents.length} roles available`,
-                  },
-                  {
-                    label: 'Tasks completed',
-                    value: completed,
-                    icon: Check,
-                    to: 'Task Queue',
-                    detail: `${tasks.filter((t) => t.status === 'failed').length} failed · ${tasks.filter((t) => t.status === 'blocked').length} blocked`,
-                  },
-                  {
-                    label: 'Pending approvals',
-                    value: approvals.length,
-                    icon: ShieldCheck,
-                    to: 'Approval Center',
-                    detail: 'Human control is enabled',
-                  },
-                ].map((s) => (
-                  <button className="stat" key={s.label} onClick={() => setNav(s.to)}>
+            {['Dashboard', 'Agent Teams', 'Workflows'].includes(nav) && (
+              <section className="project-target" aria-labelledby="project-target-title">
+                <div className="project-target-heading">
+                  <div className="project-target-title">
+                    <span className="step-number">1</span>
                     <div>
-                      <span>{s.label}</span>
-                      <s.icon size={17} />
+                      <h2 id="project-target-title">เลือกโปรเจกต์แล้วสั่งงาน</h2>
+                      <p>เลือกโฟลเดอร์จาก Mac แล้วเริ่มสั่งงานได้เลย</p>
                     </div>
-                    <strong>{s.value.toString().padStart(2, '0')}</strong>
-                    <small>{s.detail}</small>
+                  </div>
+                  <button
+                    className="primary select-project-button"
+                    aria-label="Select project"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const result = await api<{ cancelled: boolean; project?: Project }>(
+                          '/projects/open',
+                          'POST',
+                          {},
+                        );
+                        if (!result.cancelled && result.project) {
+                          setProjectId(result.project.id);
+                          setNav('Dashboard');
+                        }
+                      })
+                    }
+                  >
+                    <Folder size={20} />
+                    {busy ? 'กำลังเลือก…' : 'เลือกโปรเจกต์'}
                   </button>
-                ))}
+                </div>
+                <div className="project-target-details" id="project-target-path">
+                  {project ? (
+                    <>
+                      <span className="target-ready">
+                        <i className="online" /> โปรเจกต์ที่เลือก: <strong>{project.name}</strong>
+                      </span>
+                      <code title={project.path}>{project.path}</code>
+                    </>
+                  ) : (
+                    <p>ยังไม่ได้เลือกโปรเจกต์ กด “เลือกโปรเจกต์” เพื่อเลือกโฟลเดอร์ในเครื่อง</p>
+                  )}
+                </div>
+                <div className="command-workspace">
+                  <form
+                    className="command-center"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (loadingImages) return;
+                      void act(async () => {
+                        const created = await api<Run>('/runs', 'POST', {
+                          projectId,
+                          prompt,
+                          images,
+                          permission,
+                          agentIds: manual,
+                        });
+                        setRunId(created.id);
+                        setPrompt('');
+                        setImages([]);
+                        setNav('Dashboard');
+                      });
+                    }}
+                  >
+                    <div className="command-label">
+                      <Command size={17} /> พิมพ์คำสั่งให้ Agent <span>MASTER AGENT · TH / EN</span>
+                    </div>
+                    <div className="command-target">
+                      <Folder size={14} />
+                      <span>
+                        {project ? (
+                          <>
+                            สั่งงานในโปรเจกต์: <strong>{project.name}</strong>
+                          </>
+                        ) : (
+                          'เลือกโปรเจกต์ด้านบนก่อนเริ่มสั่งงาน'
+                        )}
+                      </span>
+                    </div>
+                    <textarea
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (!loadingImages) void attachImages(Array.from(e.dataTransfer.files));
+                      }}
+                      aria-label="Task prompt"
+                      placeholder="เช่น อ่านโค้ดโปรเจกต์นี้แล้วสรุปโครงสร้างให้ฟัง ยังไม่ต้องแก้ไขไฟล์"
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                      required
+                      maxLength={10000}
+                    />
+                    <div className="image-attachments">
+                      <label>
+                        <ImagePlus size={20} /> แนบรูป
+                        <input
+                          aria-label="แนบรูปตัวอย่าง"
+                          className="attachment-input"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          multiple
+                          disabled={loadingImages}
+                          onChange={(e) => {
+                            void attachImages(Array.from(e.target.files ?? []));
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {loadingImages && <p role="status">กำลังอ่านรูป…</p>}
+                      {imageError && <p role="alert">{imageError}</p>}
+                      {images.map((image, index) => (
+                        <div key={index}>
+                          <img
+                            src={image.dataUrl}
+                            alt={image.name}
+                            style={{ maxWidth: 160, maxHeight: 100 }}
+                          />
+                          <span>{image.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setImages((current) => current.filter((_, i) => i !== index))
+                            }
+                          >
+                            ลบรูป
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <fieldset className="work-modes">
+                      <legend>ต้องการให้ Agent ทำอะไร?</legend>
+                      <label
+                        className={'work-mode ' + (permission === 'read-only' ? 'chosen' : '')}
+                      >
+                        <input
+                          type="radio"
+                          name="work-mode"
+                          aria-label="อ่านโค้ดก่อน"
+                          checked={permission === 'read-only'}
+                          onChange={() => setPermission('read-only')}
+                        />
+                        <span>
+                          <strong>อ่านอย่างเดียว</strong>
+                          <small>วิเคราะห์และตอบคำถาม ไม่แก้ไฟล์</small>
+                        </span>
+                      </label>
+                      <label
+                        className={
+                          'work-mode ' + (permission === 'workspace-write' ? 'chosen' : '')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="work-mode"
+                          aria-label="เริ่มพัฒนา"
+                          checked={permission === 'workspace-write'}
+                          onChange={() => setPermission('workspace-write')}
+                        />
+                        <span>
+                          <strong>ให้ทำ</strong>
+                          <small>เขียนและแก้โค้ด หลังคุณอนุมัติ</small>
+                        </span>
+                      </label>
+                    </fieldset>
+                    <div className="start-work">
+                      <small>
+                        ระบบเลือกทีมให้{manual.length ? ' (เลือก Agent เองในขั้นสูง)' : 'อัตโนมัติ'} ·
+                        ตรวจและอนุมัติก่อนเริ่มงาน
+                      </small>
+                      <button
+                        className="primary"
+                        disabled={busy || loadingImages || !projectId || !prompt.trim()}
+                        type="submit"
+                      >
+                        เริ่มงาน <ArrowUpRight size={15} />
+                      </button>
+                    </div>
+                    <small>
+                      Approval required before execution ·{' '}
+                      {engine?.authenticated
+                        ? 'ChatGPT connected'
+                        : 'Engine disconnected — run will report connection errors'}
+                    </small>
+                  </form>
+                  {visibleRun && (
+                    <section className="command-feedback" aria-label="สถานะและผลลัพธ์งาน">
+                      <div role="status" aria-live="polite">
+                        <h3>
+                          {(
+                            {
+                              waiting_approval: 'รับคำสั่งแล้ว · รอคุณอนุมัติ',
+                              queued: 'เข้าคิวแล้ว · รอเริ่มทำงาน',
+                              working: 'กำลังทำงาน…',
+                              completed: 'เสร็จแล้ว',
+                              failed: 'งานไม่สำเร็จ',
+                              cancelled: 'ยกเลิกแล้ว',
+                              blocked: 'งานติดขัด',
+                              idle: 'พร้อมทำงาน',
+                            } as Record<string, string>
+                          )[visibleRun.status] ?? visibleRun.status}
+                        </h3>
+                        <p>{visibleRun.prompt}</p>
+                        {!connected && <p>การเชื่อมต่อสถานะขาดหาย ข้อมูลอาจยังไม่อัปเดต</p>}
+                      </div>
+                      {visibleRun.status === 'waiting_approval' && (
+                        <>
+                          <p>
+                            {visibleRun.permission === 'workspace-write'
+                              ? 'อนุมัติเพื่อให้ Agent เริ่มพัฒนาและแก้ไฟล์ในโปรเจกต์นี้'
+                              : 'อนุมัติเพื่อให้ Agent อ่านและวิเคราะห์โปรเจกต์นี้'}
+                          </p>
+                          <button
+                            className="primary"
+                            disabled={busy}
+                            onClick={() =>
+                              void act(() =>
+                                api('/runs/' + visibleRun.id + '/approval', 'POST', {
+                                  approved: true,
+                                  grantWorkspaceWrite: visibleRun.permission === 'workspace-write',
+                                }),
+                              )
+                            }
+                          >
+                            อนุมัติและเริ่มงาน
+                          </button>
+                        </>
+                      )}
+                      <h3>รายละเอียดการทำงานของ Agent</h3>
+                      {visibleRun.tasks.map((task) => (
+                        <article key={task.id}>
+                          <strong>{task.title}</strong>
+                          <p>
+                            {(
+                              {
+                                queued: 'รอทำงาน',
+                                working: 'กำลังทำงาน',
+                                completed: 'เสร็จแล้ว',
+                                failed: 'ไม่สำเร็จ',
+                                blocked: 'ติดขัดจากงานก่อนหน้า',
+                                cancelled: 'ยกเลิกแล้ว',
+                              } as Record<string, string>
+                            )[task.status] ?? task.status}
+                          </p>
+                          {task.error && <p role="alert">{task.error}</p>}
+                          {task.output && <pre>{task.output}</pre>}
+                        </article>
+                      ))}
+                    </section>
+                  )}
+                  {visibleRun ? (
+                    <section className="agent-answer" aria-label="คำตอบจากคำสั่ง">
+                      <h3>ผลจากคำสั่งของคุณ</h3>
+                      {visibleRun.status === 'completed' ? (
+                        visibleRun.tasks
+                          .filter(
+                            (task) =>
+                              task.output &&
+                              !(visibleRun.mode === 'automatic' && task.agentId === 'master'),
+                          )
+                          .map((task) => (
+                            <div key={task.id}>
+                              <strong>
+                                {data.agents.find((agent) => agent.id === task.agentId)?.name ??
+                                  task.agentId}
+                              </strong>
+                              <pre>{task.output}</pre>
+                            </div>
+                          ))
+                      ) : (
+                        <p>
+                          {visibleRun.status === 'failed'
+                            ? 'ยังทำคำสั่งไม่สำเร็จ ดูสาเหตุในรายละเอียดฝั่ง Agent'
+                            : visibleRun.status === 'cancelled'
+                              ? 'งานถูกยกเลิก ผลที่ทำไว้ดูได้ในรายละเอียดฝั่ง Agent'
+                              : 'เมื่อ Agent ทำงานเสร็จ คำตอบจะแสดงที่นี่'}
+                        </p>
+                      )}
+                    </section>
+                  ) : (
+                    <section className="agent-answer">
+                      <h3>ผลจากคำสั่งของคุณ</h3>
+                      <p>พิมพ์คำสั่งเพื่อเริ่มต้น คำตอบจะแสดงที่นี่</p>
+                    </section>
+                  )}
+                  {!visibleRun && (
+                    <aside className="command-feedback agent-idle">
+                      <h3>Agent</h3>
+                      <p>ยังไม่มีงาน เมื่อส่งคำสั่งแล้วจะแสดงรายละเอียดการทำงานที่นี่</p>
+                    </aside>
+                  )}
+                </div>
               </section>
             )}
             {nav === 'Settings' ? (
@@ -597,7 +852,7 @@ export default function App() {
                     <article className="card" key={r.id}>
                       <div className="section-title">
                         <h2>
-                          <ShieldCheck size={18} /> Execution approval
+                          <ShieldCheck size={18} /> ตรวจสอบก่อนเริ่มงาน
                         </h2>
                         <Badge status={r.status} />
                       </div>
@@ -607,12 +862,12 @@ export default function App() {
                       <p>
                         Permission: <b>{r.permission}</b>.{' '}
                         {r.permission === 'workspace-write'
-                          ? 'Agent can edit files. Inspect changes before retrying or committing.'
-                          : 'Commands run in a read-only sandbox.'}
+                          ? 'เริ่มพัฒนา: อนุญาตให้ทีม Agent ที่เปิดใช้งานแก้ไฟล์ในโปรเจกต์นี้เฉพาะงานนี้ ไม่เปลี่ยนสิทธิ์ Agent ถาวร และ Master วางแผนแบบอ่านอย่างเดียว'
+                          : 'อ่านโค้ดก่อน: วิเคราะห์และตอบคำถามใน sandbox แบบอ่านอย่างเดียว ไม่อนุญาตให้แก้ไฟล์'}
                       </p>
                       <p>
-                        CLI escalation is unavailable. Requests that require extra permission fail.
-                        Alternative: reject and submit a read-only task.
+                        ตรวจชื่อโปรเจกต์และคำสั่งด้านบนก่อนอนุมัติ งานนี้ไม่อนุญาตให้ push, merge หรือ deploy
+                        โดยอัตโนมัติ
                       </p>
                       <div className="actions">
                         <button
@@ -620,11 +875,14 @@ export default function App() {
                           disabled={busy}
                           onClick={() =>
                             void act(() =>
-                              api('/runs/' + r.id + '/approval', 'POST', { approved: true }),
+                              api('/runs/' + r.id + '/approval', 'POST', {
+                                approved: true,
+                                grantWorkspaceWrite: r.permission === 'workspace-write',
+                              }),
                             )
                           }
                         >
-                          <Check size={14} /> Approve execution
+                          <Check size={14} /> อนุมัติและเริ่มงาน
                         </button>
                         <button
                           className="secondary"
@@ -704,26 +962,10 @@ export default function App() {
                   <Empty title="No recorded runs">Submit a task in the command center.</Empty>
                 )}
               </section>
-            ) : (
+            ) : nav === 'Dashboard' ? null : (
               <>
                 <div className="workspace-toolbar">
-                  <div className="project-picker">
-                    <Folder size={16} />
-                    <select
-                      aria-label="Select project"
-                      value={projectId}
-                      onChange={(e) => setProjectId(e.target.value)}
-                    >
-                      <option value="">Select a project</option>
-                      {data.projects
-                        .filter((p) => !p.archived)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                    </select>
-                    <span className="separator" />
+                  <div className="workspace-branch">
                     <GitBranch size={14} />
                     <small>{git?.available ? git.branch : 'Git unavailable'}</small>
                   </div>
@@ -917,142 +1159,10 @@ export default function App() {
                             </button>
                           ))
                         ) : (
-                          <div className="quiet-empty">
-                            Your next idea starts here. Give the Master Agent a task below.
-                          </div>
+                          <div className="quiet-empty">ยังไม่มีงาน พิมพ์คำสั่งในช่องด้านบนเพื่อเริ่มต้น</div>
                         )}
                       </>
                     )}
-                    <form
-                      className="command-center"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void act(async () => {
-                          const created = await api<Run>('/runs', 'POST', {
-                            projectId,
-                            prompt,
-                            images,
-                            permission,
-                            agentIds: manual,
-                          });
-                          setRunId(created.id);
-                          setPrompt('');
-                          setImages([]);
-                          setNav('Approval Center');
-                        });
-                      }}
-                    >
-                      <div className="command-label">
-                        <Command size={15} /> MASTER AGENT <span>TH / EN</span>
-                      </div>
-                      <textarea
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      if (!loadingImages) void attachImages(Array.from(e.dataTransfer.files));
-                    }}
-                        aria-label="Task prompt"
-                        placeholder="Describe what you want to build or fix… / สั่งงานทีม Agent"
-                        value={prompt}
-                        onChange={(e) => setPrompt(e.target.value)}
-                        required
-                        maxLength={10000}
-                      />
-                  <div className="image-attachments">
-                    <label>
-                      แนบรูปตัวอย่าง (สูงสุด 3 รูป · รูปละ 5 MB)
-                      <input
-                        aria-label="แนบรูปตัวอย่าง"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        multiple
-                        disabled={loadingImages}
-                        onChange={(e) => {
-                          void attachImages(Array.from(e.target.files ?? []));
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                    {loadingImages && <p role="status">กำลังอ่านรูป…</p>}
-                    {imageError && <p role="alert">{imageError}</p>}
-                    {images.map((image, index) => (
-                      <div key={index}>
-                        <img
-                          src={image.dataUrl}
-                          alt={image.name}
-                          style={{ maxWidth: 160, maxHeight: 100 }}
-                        />
-                        <span>{image.name}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setImages((current) => current.filter((_, i) => i !== index))
-                          }
-                        >
-                          ลบรูป
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                      <div className="command-options">
-                        <div>
-                          <select
-                            aria-label="Workflow template"
-                            value=""
-                            onChange={(e) => {
-                              const template = workflowTemplates.find(
-                                (w) => w.id === e.target.value,
-                              );
-                              if (template) setPrompt(template.prompt + '\n\n' + prompt);
-                            }}
-                          >
-                            <option value="">Workflow template</option>
-                            {workflowTemplates.map((w) => (
-                              <option key={w.id} value={w.id}>
-                                {w.name}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            aria-label="Agent selection"
-                            value={manual[0] || ''}
-                            onChange={(e) => setManual(e.target.value ? [e.target.value] : [])}
-                          >
-                            <option value="">Automatic team</option>
-                            {data.agents
-                              .filter((a) => a.enabled && a.id !== 'master')
-                              .map((a) => (
-                                <option key={a.id} value={a.id}>
-                                  {a.name}
-                                </option>
-                              ))}
-                          </select>
-                          <select
-                            aria-label="Run permission"
-                            value={permission}
-                            onChange={(e) => setPermission(e.target.value as typeof permission)}
-                          >
-                            <option value="read-only">Read-only</option>
-                            <option value="workspace-write">Workspace write</option>
-                          </select>
-                        </div>
-                        <button
-                          className="primary"
-                          disabled={busy || loadingImages || !projectId || !prompt.trim()}
-                          type="submit"
-                        >
-                          Create run <ArrowUpRight size={15} />
-                        </button>
-                      </div>
-                      <small>
-                        Approval required before execution ·{' '}
-                        {engine?.authenticated
-                          ? 'ChatGPT connected'
-                          : 'Engine disconnected — run will report connection errors'}
-                      </small>
-                    </form>
                   </section>
                   {showInspector && (
                     <>
@@ -1457,6 +1567,7 @@ export default function App() {
             <label>
               Workspace
               <select
+                aria-label="Workspace"
                 value={String(createNew)}
                 onChange={(e) => setCreateNew(e.target.value === 'true')}
               >
@@ -1465,15 +1576,39 @@ export default function App() {
               </select>
             </label>
             {!createNew && (
-              <label>
-                Absolute directory path
-                <input
-                  required
-                  placeholder="/Users/you/Projects/my-app"
-                  value={localPath}
-                  onChange={(e) => setLocalPath(e.target.value)}
-                />
-              </label>
+              <>
+                <button
+                  type="button"
+                  className="secondary browse-folder"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      const result = await api<{
+                        cancelled: boolean;
+                        path?: string;
+                        name?: string;
+                      }>('/workspace/pick', 'POST', {});
+                      if (!result.cancelled && result.path) {
+                        setLocalPath(result.path);
+                        setName((current) => current || result.name || '');
+                      }
+                    })
+                  }
+                >
+                  <Folder size={17} />
+                  {busy ? 'กำลังเลือกโฟลเดอร์…' : 'เลือกโฟลเดอร์…'}
+                </button>
+                <p className="muted">เปิดหน้าต่างเลือกโฟลเดอร์ของ macOS แล้วเลือกโฟลเดอร์หลักของโปรเจกต์</p>
+                <label>
+                  Absolute directory path
+                  <input
+                    required
+                    placeholder="เลือกโฟลเดอร์ หรือวาง path ที่นี่"
+                    value={localPath}
+                    onChange={(e) => setLocalPath(e.target.value)}
+                  />
+                </label>
+              </>
             )}
             <p className="muted">
               GitHub: clone the repository locally, then open its directory here. In-app cloning is
@@ -1653,7 +1788,7 @@ function AgentBuilder({
               />
             </label>
             <label>
-              Permission ceiling
+              Default permission (advanced)
               <select
                 value={draft.permission}
                 onChange={(e) =>

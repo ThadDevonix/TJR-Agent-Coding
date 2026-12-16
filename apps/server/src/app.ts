@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { Store } from './store.js';
+import { chooseWorkspace } from './folder-picker.js';
 import { EventBus } from '../../../packages/event-system/src/index.js';
 import { CodexProvider, type Provider } from '../../../packages/providers/src/index.js';
 import { Orchestrator } from '../../../packages/orchestrator/src/index.js';
@@ -44,7 +45,12 @@ const settingsSchema = z.object({
   productionDeploy: z.literal(false),
 });
 export async function createApp(
-  options: { dataDir?: string; provider?: Provider; projectsDir?: string } = {},
+  options: {
+    dataDir?: string;
+    provider?: Provider;
+    projectsDir?: string;
+    chooseWorkspace?: () => Promise<string | null>;
+  } = {},
 ) {
   const app = Fastify({ logger: false, bodyLimit: 15 * 1024 * 1024 });
   const store = new Store(
@@ -86,6 +92,39 @@ export async function createApp(
     reply
       .code(status)
       .send({ error: redact(error instanceof Error ? error.message : String(error)) });
+  });
+  app.post('/api/workspace/pick', async () => {
+    const selected = await (options.chooseWorkspace ?? chooseWorkspace)();
+    if (selected === null) return { cancelled: true };
+    const directory = await validateWorkspace(selected);
+    return { cancelled: false, path: directory, name: path.basename(directory) };
+  });
+  app.post('/api/projects/open', async () => {
+    const selected = await (options.chooseWorkspace ?? chooseWorkspace)();
+    if (selected === null) return { cancelled: true };
+    const directory = await validateWorkspace(selected);
+    const existing = store.projects.find((p) => p.path === directory);
+    if (existing) {
+      if (existing.archived) {
+        existing.archived = false;
+        store.put('projects', existing.id, existing);
+      }
+      return { cancelled: false, project: existing };
+    }
+    if (store.projects.some((p) => within(p.path, directory) || within(directory, p.path)))
+      throw new Error('Project overlaps an existing workspace');
+    if (within(directory, path.resolve(store.directory)))
+      throw new Error('Workspace cannot contain Studio private data');
+    const opened: Project = {
+      id: randomUUID(),
+      name: path.basename(directory),
+      path: directory,
+      archived: false,
+      createdAt: new Date().toISOString(),
+      memory: '',
+    };
+    store.put('projects', opened.id, opened);
+    return { cancelled: false, project: opened };
   });
   app.get('/api/health', async () => ({ ok: true }));
   app.get('/api/state', async () => ({
@@ -254,10 +293,10 @@ export async function createApp(
     return orchestrator.create(p, body.prompt, body.permission, body.agentIds, body.images);
   });
   app.post('/api/runs/:id/approval', async (req) => {
-    orchestrator.approve(
-      (req.params as any).id,
-      z.object({ approved: z.boolean() }).parse(req.body).approved,
-    );
+    const body = z
+      .object({ approved: z.boolean(), grantWorkspaceWrite: z.boolean().default(false) })
+      .parse(req.body);
+    orchestrator.approve((req.params as any).id, body.approved, body.grantWorkspaceWrite);
     return { ok: true };
   });
   app.post('/api/runs/:id/cancel', async (req) => {

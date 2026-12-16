@@ -56,7 +56,7 @@ The repository began with a one-line README. This delivery is a working initial 
 
 ## Security boundary
 
-The application filesystem viewer prevents cross-project path traversal and symlink escapes. Canonical project roots are revalidated before execution. Codex sandbox settings are never disabled, and per-agent permission ceilings are intersected with the approved run permission. User Codex config is ignored; API-key environment variables are removed; the adapter requires CLI-reported ChatGPT login.
+The application filesystem viewer prevents cross-project path traversal and symlink escapes. Canonical project roots are revalidated before execution. Codex sandbox settings are never disabled, and per-agent defaults restrict writes unless the human explicitly approves a run-scoped write grant. Read-only runs and Master planning always stay read-only. Grants are audited, snapshot enabled specialists, and are cleared before retry. Agent defaults are not permanently changed. User Codex config is ignored; API-key environment variables are removed; the adapter requires CLI-reported ChatGPT login.
 
 The Codex sandbox is **not strict per-project read isolation**. Prompt instructions are not OS enforcement. Granular dangerous-command approval is also not implemented with this CLI adapter. These are material gaps against the full specification: use trusted projects on a personal machine, not hostile repositories or multi-user hosting. A future App Server adapter plus stronger filesystem/container isolation is required for that threat model. Log redaction covers common patterns, not arbitrary secrets.
 
@@ -66,6 +66,42 @@ Git was initially blocked by the unaccepted Xcode license. On the user-requested
 
 To verify the Git UI now that CLI access is restored: open a disposable Git repository, modify a tracked file, inspect Diff and branch/status, and confirm the displayed diff matches `git diff HEAD`. Then test new/open/rename/archive, custom agent editing, replay controls and theme/layout persistence manually. Windows/Linux require their own filesystem, process cancellation and CLI sandbox tests.
 
+## Project selector usability update
+
+Moved target selection above dashboard statistics with a visible Thai heading, large labeled selector, canonical workspace path, and an existing-project shortcut. The command center repeats the selected project. Removed automatic first-project selection on a fresh page. Browser tests verified switching between two real workspaces, submitting a run to the selected project, preselecting the existing-directory dialog, and a 390px mobile layout. Build and all 10 unit/integration tests passed; default browser suite: 2 passed, 2 opt-in engine tests skipped. No AI calls were needed for this UI change.
+
+The project picker now uses a searchable list instead of the native name/path dropdown. Names use deterministic Thai-locale alphabetical and numeric sorting, with paths as secondary text and a checkmark for the current selection. Search matches names and folders; no-result guidance is explicit. The browser test verifies sorting despite reverse creation order, search/no results, workspace switching and actual run targeting. Build passed; default E2E: 2 passed, 2 opt-in engine cases skipped (no AI calls).
+
+## macOS folder chooser
+
+Existing-project setup now has a “เลือกโฟลเดอร์…” button backed by macOS AppleScript `choose folder`. It fills the selected canonical directory and suggests its folder name before the user adds the project. The protected POST endpoint validates the result, handles cancellation and bounds the native process runtime; no shell or user-supplied script is used. Other platforms retain manual path entry. Build and 11 unit/integration tests passed. Native dialog interaction is **Not Verified** automatically: integration tests inject a chooser result and browser tests intercept the response to verify form behavior without opening a system dialog. Manual check: Open existing project → Choose folder → select a disposable project directory → verify name/path, then test Cancel.
+
+## Current project-opening flow (supersedes the picker iterations above)
+
+Dashboard now has one “เลือกโปรเจกต์” action: choose a directory in macOS and it is immediately opened, without a project list or Add project confirmation. A canonical directory is registered once; selecting it again reuses its name, memory and history, restoring an archived project when explicitly reopened. Cancellation leaves the current selection unchanged. Existing workspace boundary checks still apply. New project creation/manual entry remain separate for users who need them. Build passed, 12 unit/integration tests passed, default browser tests: 2 passed, 2 opt-in engine tests skipped. Native OS interaction still requires manual verification; automated tests inject the chooser and verify the actual registration/reuse API separately from the UI flow.
+
+## Adjacent project and instruction controls
+
+Moved the existing command form into the project section, immediately below the selected name/path and above dashboard statistics and agent cards. Added a Thai prompt heading and example. No execution policy changes. Build passed; default browser suite: 2 passed, 2 opt-in engine tests skipped. The browser test checks the prompt is inside the project section and appears above the statistics, while existing tests still verify correct run targeting and mobile layout.
+
+## Current simplified work modes
+
+The command center now exposes “อ่านโค้ดก่อน” (default) and “เริ่มพัฒนา”, with Workflow and manual Agent selection collapsed under “ตั้งค่าขั้นสูง”. “เริ่มงาน” creates a pending run; “อนุมัติและเริ่มงาน” is the single authorization point. For development, approval explicitly stores a write grant for currently enabled specialists in that project run. Global Agent defaults are unchanged; planning stays read-only, read-only runs reject grants, and retries clear grants and require fresh approval. Legacy API approval without the grant flag preserves the prior default-permission behavior. The Agent Builder label is now Default permission rather than a hard ceiling.
+
+Verification: production build and formatting checks passed; 13 unit/integration tests passed, including approval gating, dynamic plan permissions, unchanged Agent configuration, legacy API behavior, read-only rejection and retry grant reset. All 4 Chromium E2E tests passed, including real sandboxed Codex file creation/test execution with default-read-only agents and a real read-only Master→QA handoff. The real-engine test no longer edits Agent configuration to enable writes. Native macOS folder-dialog interaction remains separately Not Verified as documented above.
+
 ### Image references in task prompts
 
 Implemented PNG/JPEG/WebP selection and drag/drop, previews and removal (3 images, 5 MB each). Images persist with runs and reach every task through Provider; Codex receives temporary files via --image, removed after execution. MIME signatures are checked before execution. Build and existing tests passed; real image-to-UI execution and browser interaction have not been verified. Other document formats are not supported.
+
+### Inline task feedback
+
+Dashboard keeps users next to their prompt after submission and shows the selected/latest project run, approval action, task states, errors and actual outputs. Uses existing event-driven state refresh; no simulated progress. Browser interaction is not yet verified.
+
+### Simplified dashboard request flow
+
+Dashboard now contains project selection, an image attachment icon, prompt, read/do choices, task details and a separate answer area. Removed dashboard statistics and technical panels from this view. Final answers use actual specialist outputs, excluding Master planning JSON; provider instructions request concise answers in the user language. No extra summarization call or fabricated completion. Browser verification remains pending.
+
+Dashboard sizing reduced: centered 980px maximum width, 76px minimum prompt height, tighter spacing and bounded output panels. Visual browser verification remains pending.
+
+Command area uses two equal columns: prompt and answer on the left, Agent status/details on the right, stacking below 850px. Empty states appear before the first run. Browser layout verification remains pending.

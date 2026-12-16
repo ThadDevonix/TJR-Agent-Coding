@@ -32,20 +32,21 @@ Configuration is read from process environment (the `.env.example` file is a ref
 
 ## Create or open a project
 
-1. Click **New project**. Choose a new workspace or enter an existing absolute directory path.
-2. New projects get a project-specific `AGENTS.md`. Existing projects are never seeded or overwritten automatically.
-3. Select your project in Dashboard. Projects may be renamed or archived under Projects.
-4. Under Settings, save relevant project memory. Never put passwords or credentials there.
+1. On macOS, click **เลือกโปรเจกต์** in Dashboard and choose your project folder in the native dialog. It opens immediately—no separate Add project step. Choosing a previously opened folder restores the same project and history.
+2. The selected name and path appear in Dashboard, and the command center repeats the name. Cancel keeps your previous selection.
+3. To start an empty project instead, use **New project**. New workspaces get an AGENTS.md; existing folders are never seeded or overwritten automatically. Manual path entry remains available through New project for other platforms.
+4. Rename/archive projects under Projects, and edit project memory in Settings. Never store secrets there.
 
 Projects must be separate directories. Nested/overlapping workspaces are rejected. Opening your filesystem root or home directory is rejected.
 
 ## Run agents
 
 1. Check the engine in Settings. If disconnected, run `codex login` in your terminal and check again. Studio never extracts or displays the authentication token.
-2. Enter a Thai or English task in the Dashboard command center.
-3. Choose **Automatic team** for a Master-generated DAG or choose one specialist manually. The API also accepts multiple manual roles, executed sequentially.
-4. Default permission is **Read-only**. To implement a change, first give the relevant specialist a **Workspace write** permission ceiling in Agent Builder, then select **Workspace write** in the command center. Both must permit writing; Master planning is always read-only.
-5. Create a run. Review workspace and permission in **Approval Center**, then approve or reject.
+2. Enter a Thai or English task in “พิมพ์คำสั่งให้ Agent”, directly below the selected project folder in Dashboard.
+3. Choose **อ่านโค้ดก่อน** to analyze without edits (default), or **เริ่มพัฒนา** to implement changes.
+4. Team selection is automatic. Optional Workflow templates and manual specialist selection are inside **ตั้งค่าขั้นสูง**. You do not need to edit Agent permissions for normal development.
+5. Click **เริ่มงาน**, review the project, instruction and mode in Approval Center, then click **อนุมัติและเริ่มงาน** or reject. Development approval explicitly grants workspace writes to enabled specialists for this run only; permanent Agent defaults are unchanged. Master planning stays read-only. A retry needs a fresh approval and write grant.
+
 6. Inspect task cards, the plan, actual command outputs, available usage, and structured handoffs. Click a task for its inspector. Files opens read-only Monaco; Diff reads Git directly.
 7. Pause the queue in Task Queue (does not pause already running processes). Cancel a run in its inspector. Failed tasks can request a bounded retry and require fresh approval. Review partial changes first.
 
@@ -57,7 +58,7 @@ A run with automatic selection first executes the Master in a read-only sandbox.
 
 ## Add custom agents
 
-Open **Agent Builder**, click **+**, edit the role/instructions/model/permission ceiling/runtime/retries, then save. The registry is data-driven and starts with 17 roles. Live definitions live in SQLite; `agents/*.md` documents the initial roles. Tools are currently controlled by the Codex sandbox; arbitrary per-tool configuration and alternative providers are not implemented. Provider interface: `packages/providers/src/index.ts`.
+Open **Agent Builder**, click **+**, edit the role/instructions/model/default permission/runtime/retries, then save. The registry is data-driven and starts with 17 roles. Live definitions live in SQLite; `agents/*.md` documents the initial roles. Tools are currently controlled by the Codex sandbox; arbitrary per-tool configuration and alternative providers are not implemented. Provider interface: `packages/providers/src/index.ts`.
 
 ## GitHub and Git
 
@@ -86,7 +87,7 @@ Opt in to a real sandboxed Codex UI test (consumes your ChatGPT Codex entitlemen
 STUDIO_REAL_ENGINE_TEST=1 npm run test:e2e
 ```
 
-The real test creates a separate sample workspace, explicitly approves a write task, checks actual files and successful test-command events, then restores the specialist's permission ceiling. Each E2E invocation gets a separate database under `.studio/e2e/`; test workspaces and runs remain there for inspection. Never point this test at a valuable existing project.
+The real test creates a separate sample workspace, explicitly approves a write task, checks actual files and successful test-command events, verifies the specialist's permanent default permission remains unchanged. Each E2E invocation gets a separate database under `.studio/e2e/`; test workspaces and runs remain there for inspection. Never point this test at a valuable existing project.
 
 ## Troubleshooting
 

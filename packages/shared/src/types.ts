@@ -51,6 +51,7 @@ export interface Run {
   createdAt: string;
   permission: 'read-only' | 'workspace-write';
   mode: 'automatic' | 'manual';
+  writeGrant?: { agentIds: string[]; approvedAt: string };
   tasks: Task[];
 }
 export interface StudioEvent {
