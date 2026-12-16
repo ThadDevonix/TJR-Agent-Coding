@@ -1,0 +1,5 @@
+{
+  "id": "security-audit",
+  "name": "Security audit",
+  "prompt": "Perform a read-only security audit. Inspect trust boundaries and permissions, report evidenced risks and remediation without exploiting external systems. Scope:"
+}

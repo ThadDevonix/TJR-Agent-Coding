@@ -1,0 +1,5 @@
+{
+  "id": "new-project",
+  "name": "New project",
+  "prompt": "Create a new application. Analyze requirements, design the smallest suitable architecture, implement it, and verify it with relevant tests. Requirements:"
+}

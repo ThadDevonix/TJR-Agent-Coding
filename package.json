@@ -1,0 +1,47 @@
+{
+  "name": "tjr-agent-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web \"tsx watch apps/server/src/index.ts\" \"vite --host 127.0.0.1\"",
+    "build": "tsc --noEmit && vite build",
+    "start": "tsx apps/server/src/index.ts",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write apps packages tests scripts docs workflows agents *.ts *.json *.md",
+    "format:check": "prettier --check apps packages tests scripts docs workflows agents *.ts *.json *.md",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@monaco-editor/react": "^4.7.0",
+    "@xyflow/react": "^12.10.0",
+    "fastify": "^5.6.2",
+    "lucide-react": "^0.468.0",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "concurrently": "^9.2.1",
+    "prettier": "^3.10.3",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1"
+  }
+}

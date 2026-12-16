@@ -1,0 +1,5 @@
+{
+  "id": "refactoring",
+  "name": "Refactoring",
+  "prompt": "Refactor the relevant code while preserving behavior. Review dependencies and run relevant checks. Scope:"
+}

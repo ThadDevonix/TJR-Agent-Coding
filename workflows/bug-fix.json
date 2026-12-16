@@ -1,0 +1,5 @@
+{
+  "id": "bug-fix",
+  "name": "Bug fix",
+  "prompt": "Diagnose and fix a bug. Reproduce it where possible, implement a focused fix, and verify with a regression test. Bug:"
+}

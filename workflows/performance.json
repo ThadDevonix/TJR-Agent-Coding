@@ -1,0 +1,5 @@
+{
+  "id": "performance",
+  "name": "Performance optimization",
+  "prompt": "Investigate performance. Measure where possible, identify bottlenecks, propose or implement scoped improvements, and verify actual results. Scope:"
+}

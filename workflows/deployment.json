@@ -1,0 +1,5 @@
+{
+  "id": "deployment",
+  "name": "Deployment preparation",
+  "prompt": "Prepare a deployment plan in read-only mode. Review build, tests, configuration and rollback requirements. Do not deploy, push, merge, access external systems or change infrastructure. Target:"
+}

@@ -1,0 +1,5 @@
+{
+  "id": "new-feature",
+  "name": "New feature",
+  "prompt": "Implement a feature in the existing project. Inspect relevant code, preserve conventions, coordinate only necessary specialists, and run relevant tests. Feature:"
+}

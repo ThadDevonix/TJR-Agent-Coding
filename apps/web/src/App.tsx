@@ -1,0 +1,1625 @@
+import { useEffect, useState, useCallback, useRef } from 'react';
+import {
+  Activity,
+  ArrowUpRight,
+  Box,
+  Check,
+  ChevronRight,
+  Code2,
+  Command,
+  Folder,
+  GitBranch,
+  LayoutDashboard,
+  Layers,
+  MessageSquare,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Square,
+  Terminal,
+  Workflow,
+  Zap,
+  PanelRightClose,
+  Sun,
+  Moon,
+  History,
+  Search,
+} from 'lucide-react';
+import Editor from './CodeViewer';
+import { ReactFlow, Background, Controls, MarkerType } from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import type {
+  Agent,
+  EngineStatus,
+  Project,
+  Run,
+  Settings,
+  StudioEvent,
+  Task,
+} from '../../../packages/shared/src/types';
+import { workflowTemplates } from '../../../packages/shared/src/workflows';
+type State = { projects: Project[]; agents: Agent[]; runs: Run[]; settings: Settings };
+const navItems = [
+  ['Dashboard', LayoutDashboard],
+  ['Projects', Folder],
+  ['Agent Teams', Layers],
+  ['Agent Builder', Box],
+  ['Workflows', Workflow],
+  ['Task Queue', Activity],
+  ['Approval Center', ShieldCheck],
+  ['History', History],
+  ['Settings', SettingsIcon],
+] as const;
+async function api<T = any>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetch('/api' + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Request failed');
+  return result;
+}
+function Badge({ status }: { status: string }) {
+  return (
+    <span className={'badge ' + status}>
+      <i />
+      {status.replaceAll('_', ' ')}
+    </span>
+  );
+}
+function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="empty">
+      <Box size={28} />
+      <h3>{title}</h3>
+      <p>{children}</p>
+    </div>
+  );
+}
+export default function App() {
+  const [data, setData] = useState<State>();
+  const [engine, setEngine] = useState<EngineStatus>();
+  const [events, setEvents] = useState<StudioEvent[]>([]);
+  const [connected, setConnected] = useState(false);
+  const [nav, setNav] = useState('Dashboard');
+  const [projectId, setProjectId] = useState('');
+  const [runId, setRunId] = useState('');
+  const [taskId, setTaskId] = useState('');
+  const [agentId, setAgentId] = useState('master');
+  const [tab, setTab] = useState('Activity');
+  const [bottom, setBottom] = useState('Execution logs');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState('');
+  const [localPath, setLocalPath] = useState('');
+  const [createNew, setCreateNew] = useState(true);
+  const [prompt, setPrompt] = useState('');
+  const [permission, setPermission] = useState<'read-only' | 'workspace-write'>('read-only');
+  const [manual, setManual] = useState<string[]>([]);
+  const [files, setFiles] = useState<string[]>([]);
+  const [filename, setFilename] = useState('');
+  const [source, setSource] = useState('');
+  const [git, setGit] = useState<any>();
+  const [query, setQuery] = useState('');
+  const [showInspector, setShowInspector] = useState(true);
+  const [theme, setTheme] = useState(localStorage.getItem('tjr-theme') || 'dark');
+  const [replay, setReplay] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [memory, setMemory] = useState('');
+  const [layout, setLayout] = useState(() =>
+    JSON.parse(localStorage.getItem('tjr-layout') || '{"inspector":300,"bottom":235}'),
+  );
+  const eventIds = useRef(new Set<number>());
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const refresh = useCallback(async () => {
+    try {
+      setData(await api<State>('/state'));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    api<EngineStatus>('/engine')
+      .then(setEngine)
+      .catch((e) => setError(e.message));
+    const stream = new EventSource('/api/events/stream');
+    stream.onopen = () => setConnected(true);
+    stream.onerror = () => setConnected(false);
+    stream.onmessage = (e) => {
+      const event = JSON.parse(e.data) as StudioEvent;
+      if (eventIds.current.has(event.seq)) return;
+      eventIds.current.add(event.seq);
+      setEvents((old) => [...old, event].slice(-10000));
+      if (!refreshTimer.current)
+        refreshTimer.current = setTimeout(() => {
+          refreshTimer.current = undefined;
+          void refresh();
+        }, 150);
+    };
+    const poll = setInterval(() => void refresh(), 5000);
+    return () => {
+      stream.close();
+      clearInterval(poll);
+      clearTimeout(refreshTimer.current);
+    };
+  }, [refresh]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('tjr-theme', theme);
+  }, [theme]);
+  useEffect(() => {
+    localStorage.setItem('tjr-layout', JSON.stringify(layout));
+  }, [layout]);
+  const project = data?.projects.find((p) => p.id === projectId);
+  const run = data?.runs.find((r) => r.id === runId);
+  const task = run?.tasks.find((t) => t.id === taskId);
+  const selectedAgent = data?.agents.find((a) => a.id === (task?.agentId || agentId));
+  const tasks = data?.runs.flatMap((r) => r.tasks) ?? [];
+  const projectRuns = data?.runs.filter((r) => !projectId || r.projectId === projectId) ?? [];
+  const runEvents = events.filter(
+    (e) => (!projectId || e.projectId === projectId) && (!runId || e.runId === runId),
+  );
+  const visibleEvents = replay ? runEvents.slice(0, replayIndex + 1) : runEvents;
+  const selectedEvents = visibleEvents.filter((e) =>
+    taskId ? e.taskId === taskId : e.agentId === agentId,
+  );
+  const approvals = data?.runs.filter((r) => r.status === 'waiting_approval') ?? [];
+  useEffect(() => {
+    if (!projectId && data?.projects.length)
+      setProjectId(data.projects.find((p) => !p.archived)?.id || '');
+  }, [data, projectId]);
+  useEffect(() => {
+    setRunId('');
+    setTaskId('');
+    setFilename('');
+    setSource('');
+    setFiles([]);
+    setGit(undefined);
+    setMemory(project?.memory || '');
+    if (projectId) {
+      api('/projects/' + projectId + '/files')
+        .then((r) => setFiles(r.files))
+        .catch((e) => setError(e.message));
+      api('/projects/' + projectId + '/git')
+        .then(setGit)
+        .catch((e) => setError(e.message));
+    }
+  }, [projectId]);
+  useEffect(() => {
+    const first = data?.runs.find((r) => r.id === runId)?.tasks[0];
+    setTaskId(first?.id || '');
+    if (first) setAgentId(first.agentId);
+    setReplayIndex(0);
+    setPlaying(false);
+    if (runId) void loadHistory(runId);
+  }, [runId]);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(
+      () =>
+        setReplayIndex((i) => {
+          if (i >= runEvents.length - 1) {
+            setPlaying(false);
+            return i;
+          }
+          return i + 1;
+        }),
+      1000 / speed,
+    );
+    return () => clearInterval(timer);
+  }, [playing, speed, runEvents.length]);
+  async function loadHistory(id: string) {
+    try {
+      let cursor = 0;
+      let batch: StudioEvent[];
+      const all: StudioEvent[] = [];
+      do {
+        const result = await api('/events?runId=' + id + '&after=' + cursor);
+        batch = result.events;
+        all.push(...batch);
+        cursor = batch.at(-1)?.seq ?? cursor;
+      } while (batch.length === 1000);
+      setEvents((old) => {
+        const map = new Map([...old, ...all].map((e) => [e.seq, e]));
+        return [...map.values()].sort((a, b) => a.seq - b.seq);
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function act(fn: () => Promise<unknown>) {
+    setError('');
+    setBusy(true);
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function selectRun(r: Run) {
+    setProjectId(r.projectId);
+    setTimeout(() => setRunId(r.id), 0);
+  }
+  function selectTask(t: Task) {
+    setTaskId(t.id);
+    setAgentId(t.agentId);
+    setShowInspector(true);
+  }
+  async function openFile(file: string) {
+    setFilename(file);
+    try {
+      const result = await api('/projects/' + projectId + '/file?path=' + encodeURIComponent(file));
+      setSource(result.content);
+      setTab('Source');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function resize(kind: 'inspector' | 'bottom', start: React.PointerEvent) {
+    start.preventDefault();
+    const origin = kind === 'inspector' ? start.clientX : start.clientY;
+    const initial = layout[kind];
+    const move = (e: PointerEvent) =>
+      setLayout((old: typeof layout) => ({
+        ...old,
+        [kind]: Math.max(
+          kind === 'inspector' ? 240 : 100,
+          Math.min(
+            kind === 'inspector' ? 550 : 500,
+            initial + origin - (kind === 'inspector' ? e.clientX : e.clientY),
+          ),
+        ),
+      }));
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+  }
+  const working = tasks.filter((t) => t.status === 'working').length;
+  const completed = tasks.filter((t) => t.status === 'completed').length;
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <a className="brand" onClick={() => setNav('Dashboard')}>
+          <span className="brand-icon">
+            <Command size={20} />
+          </span>
+          <div>
+            TJR <b>Agent Studio</b>
+            <small>YOUR AI DEVELOPMENT TEAM</small>
+          </div>
+        </a>
+        <div className="workspace-label">
+          WORKSPACE <span>LOCAL</span>
+        </div>
+        <nav>
+          {navItems.map(([label, Icon]) => (
+            <button
+              key={label}
+              className={nav === label ? 'active' : ''}
+              onClick={() => setNav(label)}
+            >
+              <Icon size={17} />
+              {label}
+              {label === 'Approval Center' && approvals.length > 0 && <em>{approvals.length}</em>}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-footer">
+          <div className="engine-label">
+            <i className={engine?.authenticated ? 'online' : 'offline'} />
+            Codex Runtime <span>{engine?.authenticated ? 'Connected' : 'Disconnected'}</span>
+          </div>
+          <small>ChatGPT account · No API key required</small>
+          <button className="ghost" onClick={() => setNav('Settings')}>
+            <SettingsIcon size={15} /> Connection settings <ArrowUpRight size={13} />
+          </button>
+          <div className="local-user">
+            <div className="avatar">T</div>
+            <div>
+              Personal workspace<small>Local-first · Private by default</small>
+            </div>
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div className="breadcrumb">
+            Workspace <ChevronRight size={14} />
+            <strong>{nav}</strong>
+          </div>
+          <div className="header-right">
+            <span className="live">
+              <i className={connected ? 'online' : 'offline'} />
+              {connected ? 'Live event stream' : 'Reconnecting'}
+            </span>
+            <button
+              className="icon"
+              aria-label="Toggle theme"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
+            <button className="primary" onClick={() => setShowCreate(true)}>
+              <Plus size={15} /> New project
+            </button>
+          </div>
+        </header>
+        {error && (
+          <div className="error" role="alert">
+            {error}
+            <button onClick={() => setError('')}>Dismiss</button>
+          </div>
+        )}
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">CONTROL CENTER</div>
+            <h1>{nav === 'Dashboard' ? 'Your development workspace' : nav}</h1>
+            <p>
+              {nav === 'Dashboard'
+                ? 'Build, orchestrate, and observe your AI team. All in one place.'
+                : 'Real projects. Real execution. You stay in control.'}
+            </p>
+          </div>
+          <button
+            className="secondary"
+            onClick={() =>
+              void act(async () => {
+                await refresh();
+                setEngine(await api('/engine'));
+              })
+            }
+          >
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
+        {!data ? (
+          <Empty title="Connecting to local server">Start the backend with npm run dev.</Empty>
+        ) : (
+          <>
+            {nav === 'Dashboard' && (
+              <section className="stats">
+                {[
+                  {
+                    label: 'Total projects',
+                    value: data.projects.length,
+                    icon: Folder,
+                    to: 'Projects',
+                    detail: `${data.projects.filter((p) => !p.archived).length} active workspaces`,
+                  },
+                  {
+                    label: 'Agents working',
+                    value: working,
+                    icon: Layers,
+                    to: 'Agent Teams',
+                    detail: `${data.agents.length} roles available`,
+                  },
+                  {
+                    label: 'Tasks completed',
+                    value: completed,
+                    icon: Check,
+                    to: 'Task Queue',
+                    detail: `${tasks.filter((t) => t.status === 'failed').length} failed · ${tasks.filter((t) => t.status === 'blocked').length} blocked`,
+                  },
+                  {
+                    label: 'Pending approvals',
+                    value: approvals.length,
+                    icon: ShieldCheck,
+                    to: 'Approval Center',
+                    detail: 'Human control is enabled',
+                  },
+                ].map((s) => (
+                  <button className="stat" key={s.label} onClick={() => setNav(s.to)}>
+                    <div>
+                      <span>{s.label}</span>
+                      <s.icon size={17} />
+                    </div>
+                    <strong>{s.value.toString().padStart(2, '0')}</strong>
+                    <small>{s.detail}</small>
+                  </button>
+                ))}
+              </section>
+            )}
+            {nav === 'Settings' ? (
+              <section className="settings-grid">
+                <article className="card">
+                  <h2>
+                    <Zap size={18} /> AI engine
+                  </h2>
+                  <Badge status={engine?.authenticated ? 'completed' : 'blocked'} />
+                  <h3>Codex CLI / ChatGPT</h3>
+                  <p>{engine?.message || 'Checking connection…'}</p>
+                  <code>{engine?.version}</code>
+                  <p>Authenticate in your terminal:</p>
+                  <pre>codex login</pre>
+                  <button
+                    className="secondary"
+                    onClick={() => void act(async () => setEngine(await api('/engine')))}
+                  >
+                    Check connection
+                  </button>
+                  <dl>
+                    {Object.entries(engine?.capabilities ?? {}).map(([key, value]) => (
+                      <div key={key}>
+                        <dt>{key}</dt>
+                        <dd>
+                          {typeof value === 'boolean'
+                            ? value
+                              ? 'Supported'
+                              : 'Unsupported'
+                            : value}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </article>
+                <article className="card">
+                  <h2>Execution settings</h2>
+                  <SettingsForm
+                    value={data.settings}
+                    save={(s) => void act(() => api('/settings', 'PUT', s))}
+                  />
+                </article>
+                <article className="card">
+                  <h2>Project memory</h2>
+                  <p>
+                    {project?.name || 'Select a project'} · Relevant context only. Never store
+                    secrets.
+                  </p>
+                  <textarea
+                    rows={12}
+                    value={memory}
+                    onChange={(e) => setMemory(e.target.value)}
+                    placeholder="Requirements, architecture, conventions and known issues"
+                  />
+                  <button
+                    disabled={!project}
+                    className="primary"
+                    onClick={() =>
+                      void act(() => api('/projects/' + projectId, 'PATCH', { memory }))
+                    }
+                  >
+                    Save memory
+                  </button>
+                </article>
+              </section>
+            ) : nav === 'Agent Builder' ? (
+              <AgentBuilder
+                agents={data.agents}
+                selectedId={agentId}
+                select={setAgentId}
+                save={(a) => void act(() => api('/agents/' + a.id, 'PUT', a))}
+              />
+            ) : nav === 'Projects' ? (
+              <section className="project-grid">
+                {data.projects.map((p) => (
+                  <article className="card project-card" key={p.id}>
+                    <div className="project-icon">
+                      <Folder size={24} />
+                    </div>
+                    <h2>{p.name}</h2>
+                    <code>{p.path}</code>
+                    <p>
+                      {p.archived ? 'Archived' : 'Active workspace'} ·{' '}
+                      {data.runs.filter((r) => r.projectId === p.id).length} runs
+                    </p>
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          setProjectId(p.id);
+                          setNav('Dashboard');
+                        }}
+                      >
+                        Open workspace <ArrowUpRight size={14} />
+                      </button>
+                      <button
+                        className="secondary"
+                        onClick={() =>
+                          void act(() =>
+                            api('/projects/' + p.id, 'PATCH', { archived: !p.archived }),
+                          )
+                        }
+                      >
+                        {p.archived ? 'Restore' : 'Archive'}
+                      </button>
+                      <button
+                        className="ghost"
+                        onClick={() => {
+                          const updated = window.prompt('Project name', p.name);
+                          if (updated)
+                            void act(() => api('/projects/' + p.id, 'PATCH', { name: updated }));
+                        }}
+                      >
+                        Rename
+                      </button>
+                    </div>
+                  </article>
+                ))}
+                <button className="add-project" onClick={() => setShowCreate(true)}>
+                  <Plus />
+                  <h3>Create or open a project</h3>
+                  <span>Keep context and history in one workspace</span>
+                </button>
+              </section>
+            ) : nav === 'Approval Center' ? (
+              <section className="approvals">
+                {approvals.length ? (
+                  approvals.map((r) => (
+                    <article className="card" key={r.id}>
+                      <div className="section-title">
+                        <h2>
+                          <ShieldCheck size={18} /> Execution approval
+                        </h2>
+                        <Badge status={r.status} />
+                      </div>
+                      <h3>{data.projects.find((p) => p.id === r.projectId)?.name}</h3>
+                      <p>{r.prompt}</p>
+                      <code>{data.projects.find((p) => p.id === r.projectId)?.path}</code>
+                      <p>
+                        Permission: <b>{r.permission}</b>.{' '}
+                        {r.permission === 'workspace-write'
+                          ? 'Agent can edit files. Inspect changes before retrying or committing.'
+                          : 'Commands run in a read-only sandbox.'}
+                      </p>
+                      <p>
+                        CLI escalation is unavailable. Requests that require extra permission fail.
+                        Alternative: reject and submit a read-only task.
+                      </p>
+                      <div className="actions">
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(() =>
+                              api('/runs/' + r.id + '/approval', 'POST', { approved: true }),
+                            )
+                          }
+                        >
+                          <Check size={14} /> Approve execution
+                        </button>
+                        <button
+                          className="secondary"
+                          onClick={() =>
+                            void act(() =>
+                              api('/runs/' + r.id + '/approval', 'POST', { approved: false }),
+                            )
+                          }
+                        >
+                          Reject
+                        </button>
+                        <button
+                          className="ghost"
+                          onClick={() => {
+                            selectRun(r);
+                            setNav('Dashboard');
+                          }}
+                        >
+                          Inspect plan
+                        </button>
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <Empty title="No approvals pending">Runs will wait here before executing.</Empty>
+                )}
+              </section>
+            ) : nav === 'Task Queue' || nav === 'History' ? (
+              <section className="card">
+                <div className="section-title">
+                  <h2>{nav === 'History' ? 'Recorded runs' : 'Task queue'}</h2>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      void act(() =>
+                        api('/settings', 'PUT', {
+                          ...data.settings,
+                          queuePaused: !data.settings.queuePaused,
+                        }),
+                      )
+                    }
+                  >
+                    {data.settings.queuePaused ? <Play size={14} /> : <Pause size={14} />}{' '}
+                    {data.settings.queuePaused ? 'Resume queue' : 'Pause queue'}
+                  </button>
+                </div>
+                {projectRuns.length ? (
+                  projectRuns.map((r) => (
+                    <div className="run-row" key={r.id}>
+                      <button
+                        onClick={() => {
+                          selectRun(r);
+                          setNav('Dashboard');
+                        }}
+                      >
+                        <strong>{r.prompt}</strong>
+                        <small>
+                          {data.projects.find((p) => p.id === r.projectId)?.name} ·{' '}
+                          {new Date(r.createdAt).toLocaleString()} · {r.tasks.length} tasks
+                        </small>
+                      </button>
+                      <Badge status={r.status} />
+                      {!['completed', 'cancelled', 'failed'].includes(r.status) && (
+                        <button
+                          className="icon"
+                          aria-label="Cancel run"
+                          onClick={() =>
+                            void act(() => api('/runs/' + r.id + '/cancel', 'POST', {}))
+                          }
+                        >
+                          <Square size={15} />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <Empty title="No recorded runs">Submit a task in the command center.</Empty>
+                )}
+              </section>
+            ) : (
+              <>
+                <div className="workspace-toolbar">
+                  <div className="project-picker">
+                    <Folder size={16} />
+                    <select
+                      aria-label="Select project"
+                      value={projectId}
+                      onChange={(e) => setProjectId(e.target.value)}
+                    >
+                      <option value="">Select a project</option>
+                      {data.projects
+                        .filter((p) => !p.archived)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                    </select>
+                    <span className="separator" />
+                    <GitBranch size={14} />
+                    <small>{git?.available ? git.branch : 'Git unavailable'}</small>
+                  </div>
+                  <div className="actions">
+                    <select
+                      aria-label="Select run"
+                      value={runId}
+                      onChange={(e) => setRunId(e.target.value)}
+                    >
+                      <option value="">All project activity</option>
+                      {projectRuns.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.prompt.slice(0, 50)} · {r.status}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="icon"
+                      aria-label="Toggle inspector"
+                      onClick={() => setShowInspector(!showInspector)}
+                    >
+                      <PanelRightClose size={17} />
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className="workspace-body"
+                  style={{
+                    gridTemplateColumns: showInspector
+                      ? `minmax(0,1fr) 5px ${layout.inspector}px`
+                      : 'minmax(0,1fr)',
+                  }}
+                >
+                  <section className="center-workspace">
+                    <div className="section-title">
+                      <h2>
+                        <Layers size={17} />{' '}
+                        {nav === 'Workflows' ? 'Execution graph' : 'Agent workspace'}{' '}
+                        <span className="count">{data.agents.filter((a) => a.enabled).length}</span>
+                      </h2>
+                      <div className="live">
+                        <i className="online" />
+                        {working} working
+                      </div>
+                    </div>
+                    {nav === 'Workflows' ? (
+                      run ? (
+                        <div className="flow">
+                          <ReactFlow
+                            fitView
+                            nodes={run.tasks.map((t, i) => ({
+                              id: t.id,
+                              position: { x: (i % 3) * 240, y: Math.floor(i / 3) * 140 },
+                              data: { label: `${t.title}\n${t.status}` },
+                              style: {
+                                background: 'var(--panel)',
+                                color: 'var(--text)',
+                                border: '1px solid var(--line)',
+                                borderRadius: 8,
+                              },
+                              selected: t.id === taskId,
+                            }))}
+                            edges={run.tasks.flatMap((t) =>
+                              t.dependencies.map((d) => ({
+                                id: d + '-' + t.id,
+                                source: d,
+                                target: t.id,
+                                markerEnd: { type: MarkerType.ArrowClosed },
+                              })),
+                            )}
+                            onNodeClick={(_, node) => {
+                              const t = run.tasks.find((t) => t.id === node.id);
+                              if (t) selectTask(t);
+                            }}
+                          >
+                            <Background />
+                            <Controls />
+                          </ReactFlow>
+                        </div>
+                      ) : (
+                        <Empty title="Select a run to inspect its graph">
+                          Dependencies are generated by the Master Agent.
+                        </Empty>
+                      )
+                    ) : (
+                      <>
+                        <div className="agent-grid">
+                          {data.agents
+                            .filter(
+                              (a) =>
+                                a.enabled &&
+                                (nav === 'Agent Teams' ||
+                                  a.id === 'master' ||
+                                  (run
+                                    ? run.tasks.some((t) => t.agentId === a.id)
+                                    : [
+                                        'frontend',
+                                        'backend',
+                                        'qa',
+                                        'architect',
+                                        'security',
+                                      ].includes(a.id))),
+                            )
+                            .map((a) => {
+                              const activeTask =
+                                (
+                                  run?.tasks ??
+                                  tasks.filter(
+                                    (t) =>
+                                      data.runs.find((r) => r.id === t.runId)?.projectId ===
+                                      projectId,
+                                  )
+                                ).find((t) => t.agentId === a.id && t.status === 'working') ??
+                                run?.tasks.find((t) => t.agentId === a.id);
+                              return (
+                                <button
+                                  key={a.id}
+                                  className={
+                                    'agent-card ' +
+                                    ((task?.agentId || agentId) === a.id ? 'selected' : '')
+                                  }
+                                  onClick={() => {
+                                    setAgentId(a.id);
+                                    setTaskId(activeTask?.id || '');
+                                    setShowInspector(true);
+                                  }}
+                                >
+                                  <div className="agent-top">
+                                    <div className={'role-icon ' + a.id}>
+                                      {a.id === 'master' ? (
+                                        <Command size={20} />
+                                      ) : a.id === 'qa' ? (
+                                        <Check size={20} />
+                                      ) : a.id === 'security' ? (
+                                        <ShieldCheck size={20} />
+                                      ) : (
+                                        <Code2 size={20} />
+                                      )}
+                                    </div>
+                                    <Badge status={activeTask?.status || 'idle'} />
+                                  </div>
+                                  <h3>{a.name}</h3>
+                                  <p>{activeTask?.title || a.description}</p>
+                                  <div className="agent-meta">
+                                    <span>{a.model || 'Default model'}</span>
+                                    <span>Codex CLI</span>
+                                  </div>
+                                  <div className="agent-progress">
+                                    {activeTask?.status === 'working' ? (
+                                      <span className="indeterminate">
+                                        In progress · measurement unavailable
+                                      </span>
+                                    ) : (
+                                      <span>
+                                        {activeTask?.status === 'completed'
+                                          ? 'Task completed'
+                                          : activeTask
+                                            ? `${activeTask.attempt} attempt(s)`
+                                            : 'Ready for assignment'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                        </div>
+                        <div className="section-title task-heading">
+                          <h2>Execution plan</h2>
+                          <small>
+                            {run
+                              ? `${run.tasks.filter((t) => t.status === 'completed').length} / ${run.tasks.length} tasks completed`
+                              : 'Select a run to inspect tasks'}
+                          </small>
+                        </div>
+                        {run ? (
+                          run.tasks.map((t, i) => (
+                            <button
+                              className={'task-row ' + (t.id === taskId ? 'selected' : '')}
+                              key={t.id}
+                              onClick={() => selectTask(t)}
+                            >
+                              <span className="task-number">{String(i + 1).padStart(2, '0')}</span>
+                              <div>
+                                <strong>{t.title}</strong>
+                                <small>
+                                  {data.agents.find((a) => a.id === t.agentId)?.name} ·{' '}
+                                  {t.dependencies.length} dependencies
+                                </small>
+                              </div>
+                              <Badge status={t.status} />
+                            </button>
+                          ))
+                        ) : (
+                          <div className="quiet-empty">
+                            Your next idea starts here. Give the Master Agent a task below.
+                          </div>
+                        )}
+                      </>
+                    )}
+                    <form
+                      className="command-center"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void act(async () => {
+                          const created = await api<Run>('/runs', 'POST', {
+                            projectId,
+                            prompt,
+                            permission,
+                            agentIds: manual,
+                          });
+                          setRunId(created.id);
+                          setPrompt('');
+                          setNav('Approval Center');
+                        });
+                      }}
+                    >
+                      <div className="command-label">
+                        <Command size={15} /> MASTER AGENT <span>TH / EN</span>
+                      </div>
+                      <textarea
+                        aria-label="Task prompt"
+                        placeholder="Describe what you want to build or fix… / สั่งงานทีม Agent"
+                        value={prompt}
+                        onChange={(e) => setPrompt(e.target.value)}
+                        required
+                        maxLength={10000}
+                      />
+                      <div className="command-options">
+                        <div>
+                          <select
+                            aria-label="Workflow template"
+                            value=""
+                            onChange={(e) => {
+                              const template = workflowTemplates.find(
+                                (w) => w.id === e.target.value,
+                              );
+                              if (template) setPrompt(template.prompt + '\n\n' + prompt);
+                            }}
+                          >
+                            <option value="">Workflow template</option>
+                            {workflowTemplates.map((w) => (
+                              <option key={w.id} value={w.id}>
+                                {w.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Agent selection"
+                            value={manual[0] || ''}
+                            onChange={(e) => setManual(e.target.value ? [e.target.value] : [])}
+                          >
+                            <option value="">Automatic team</option>
+                            {data.agents
+                              .filter((a) => a.enabled && a.id !== 'master')
+                              .map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.name}
+                                </option>
+                              ))}
+                          </select>
+                          <select
+                            aria-label="Run permission"
+                            value={permission}
+                            onChange={(e) => setPermission(e.target.value as typeof permission)}
+                          >
+                            <option value="read-only">Read-only</option>
+                            <option value="workspace-write">Workspace write</option>
+                          </select>
+                        </div>
+                        <button
+                          className="primary"
+                          disabled={busy || !projectId || !prompt.trim()}
+                          type="submit"
+                        >
+                          Create run <ArrowUpRight size={15} />
+                        </button>
+                      </div>
+                      <small>
+                        Approval required before execution ·{' '}
+                        {engine?.authenticated
+                          ? 'ChatGPT connected'
+                          : 'Engine disconnected — run will report connection errors'}
+                      </small>
+                    </form>
+                  </section>
+                  {showInspector && (
+                    <>
+                      <div
+                        className="resize vertical"
+                        onPointerDown={(e) => resize('inspector', e)}
+                      />
+                      <aside className="inspector">
+                        <div className="inspector-label">
+                          AGENT INSPECTOR <Search size={14} />
+                        </div>
+                        <div className="inspector-agent">
+                          <div className="role-icon">
+                            <Code2 size={19} />
+                          </div>
+                          <div>
+                            <h3>{selectedAgent?.name || 'Select an agent'}</h3>
+                            <small>
+                              {selectedAgent?.provider} · {selectedAgent?.model || 'Default model'}
+                            </small>
+                          </div>
+                        </div>
+                        <div className="inspector-tabs">
+                          {[
+                            'Overview',
+                            'Activity',
+                            'Files',
+                            'Source',
+                            'Diff',
+                            'Decisions',
+                            'Communication',
+                            'Terminal',
+                            'Tests',
+                            'History',
+                          ].map((t) => (
+                            <button
+                              className={tab === t ? 'active' : ''}
+                              key={t}
+                              onClick={() => setTab(t)}
+                            >
+                              {t}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="inspector-content">
+                          {tab === 'Overview' ? (
+                            <>
+                              <Badge status={task?.status || 'idle'} />
+                              <dl>
+                                <div>
+                                  <dt>Current task</dt>
+                                  <dd>{task?.title || 'No task assigned'}</dd>
+                                </div>
+                                <div>
+                                  <dt>Started</dt>
+                                  <dd>
+                                    {task?.startedAt
+                                      ? new Date(task.startedAt).toLocaleString()
+                                      : 'Not started'}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Attempts</dt>
+                                  <dd>{task?.attempt ?? 0}</dd>
+                                </div>
+                                <div>
+                                  <dt>Dependencies</dt>
+                                  <dd>{task?.dependencies.length ?? 0}</dd>
+                                </div>
+                                <div>
+                                  <dt>Session</dt>
+                                  <dd>{task?.threadId || 'Not available'}</dd>
+                                </div>
+                                <div>
+                                  <dt>Permission</dt>
+                                  <dd>{run?.permission || selectedAgent?.permission}</dd>
+                                </div>
+                              </dl>
+                              {task?.error && <p className="error-text">{task.error}</p>}
+                              {task?.status === 'failed' && (
+                                <button
+                                  className="secondary"
+                                  onClick={() =>
+                                    void act(() =>
+                                      api('/runs/' + runId + '/retry', 'POST', { taskId: task.id }),
+                                    )
+                                  }
+                                >
+                                  Request retry
+                                </button>
+                              )}
+                              {run &&
+                                !['completed', 'failed', 'cancelled'].includes(run.status) && (
+                                  <button
+                                    className="danger"
+                                    onClick={() =>
+                                      void act(() => api('/runs/' + runId + '/cancel', 'POST', {}))
+                                    }
+                                  >
+                                    Cancel run
+                                  </button>
+                                )}
+                            </>
+                          ) : tab === 'Files' ? (
+                            <>
+                              <input
+                                placeholder="Filter files…"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                              />
+                              <div className="file-list">
+                                {files
+                                  .filter((f) => f.toLowerCase().includes(query.toLowerCase()))
+                                  .map((f) => (
+                                    <button key={f} onClick={() => void openFile(f)}>
+                                      <Code2 size={13} />
+                                      {f}
+                                    </button>
+                                  ))}
+                              </div>
+                              <button
+                                className="ghost"
+                                onClick={() =>
+                                  void act(async () =>
+                                    setFiles(
+                                      (await api('/projects/' + projectId + '/files')).files,
+                                    ),
+                                  )
+                                }
+                              >
+                                Refresh files
+                              </button>
+                              <h4>Observed file changes</h4>
+                              {selectedEvents
+                                .filter((e) => e.type.startsWith('file.'))
+                                .map((e) => (
+                                  <div className="event-small" key={e.seq}>
+                                    {e.type}: {String(e.payload.path)}
+                                  </div>
+                                ))}
+                            </>
+                          ) : tab === 'Source' ? (
+                            <>
+                              <div className="source-label">
+                                {filename || 'Choose a file in Files'} <span>READ ONLY</span>
+                              </div>
+                              <div className="editor">
+                                <Editor
+                                  height="460px"
+                                  path={filename}
+                                  theme={theme === 'dark' ? 'vs-dark' : 'light'}
+                                  value={source}
+                                  options={{
+                                    readOnly: true,
+                                    minimap: { enabled: false },
+                                    fontSize: 12,
+                                    scrollBeyondLastLine: false,
+                                    automaticLayout: true,
+                                  }}
+                                />
+                              </div>
+                            </>
+                          ) : tab === 'Diff' ? (
+                            <>
+                              <button
+                                className="secondary"
+                                onClick={() =>
+                                  void act(async () =>
+                                    setGit(await api('/projects/' + projectId + '/git')),
+                                  )
+                                }
+                              >
+                                Refresh Git diff
+                              </button>
+                              <pre>
+                                {git?.available
+                                  ? git.diff ||
+                                    'No tracked changes. Untracked files appear in status.'
+                                  : git?.error || 'Git unavailable'}
+                              </pre>
+                              <h4>Git status</h4>
+                              <pre>{git?.status || 'Not available'}</pre>
+                            </>
+                          ) : tab === 'Decisions' ? (
+                            <>
+                              <p className="muted">
+                                Agent summaries only. Private reasoning is not collected.
+                              </p>
+                              <pre>{task?.output || 'No summary available.'}</pre>
+                            </>
+                          ) : tab === 'Tests' ? (
+                            <>
+                              <p className="muted">
+                                Structured test reporting is not available in this adapter. Actual
+                                command output below may contain test results; coverage and pass
+                                counts are not inferred.
+                              </p>
+                              {selectedEvents
+                                .filter((e) => e.type === 'command.completed')
+                                .map((e) => (
+                                  <EventRow event={e} key={e.seq} />
+                                ))}
+                            </>
+                          ) : (
+                            <>
+                              {selectedEvents
+                                .filter((e) =>
+                                  tab === 'Communication'
+                                    ? e.type === 'agent.message'
+                                    : tab === 'Terminal'
+                                      ? e.type.startsWith('command.')
+                                      : tab === 'History'
+                                        ? e.type.startsWith('task.')
+                                        : true,
+                                )
+                                .slice(-100)
+                                .reverse()
+                                .map((e) => (
+                                  <EventRow event={e} key={e.seq} />
+                                ))}
+                              {!selectedEvents.length && (
+                                <div className="quiet-empty">No recorded activity yet.</div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </aside>
+                    </>
+                  )}
+                </div>
+                <div className="resize horizontal" onPointerDown={(e) => resize('bottom', e)} />
+                <section className="bottom-panel" style={{ height: layout.bottom }}>
+                  <div className="bottom-tabs">
+                    {['Execution logs', 'Terminal', 'Communication', 'AI usage', 'Replay'].map(
+                      (t) => (
+                        <button
+                          key={t}
+                          className={bottom === t ? 'active' : ''}
+                          onClick={() => {
+                            setBottom(t);
+                            setReplay(t === 'Replay');
+                          }}
+                        >
+                          {t === 'Terminal' ? (
+                            <Terminal size={13} />
+                          ) : t === 'Communication' ? (
+                            <MessageSquare size={13} />
+                          ) : t === 'AI usage' ? (
+                            <Zap size={13} />
+                          ) : (
+                            <Activity size={13} />
+                          )}{' '}
+                          {t}
+                        </button>
+                      ),
+                    )}
+                    <span>{visibleEvents.length} recorded events</span>
+                  </div>
+                  {bottom === 'Replay' && (
+                    <div className="replay-controls">
+                      <button
+                        aria-label="Previous event"
+                        onClick={() => setReplayIndex(Math.max(0, replayIndex - 1))}
+                      >
+                        ‹
+                      </button>
+                      <button onClick={() => setPlaying(!playing)}>
+                        {playing ? 'Pause' : 'Play'}
+                      </button>
+                      <button
+                        aria-label="Next event"
+                        onClick={() =>
+                          setReplayIndex(Math.min(runEvents.length - 1, replayIndex + 1))
+                        }
+                      >
+                        ›
+                      </button>
+                      <input
+                        aria-label="Replay position"
+                        type="range"
+                        min={0}
+                        max={Math.max(0, runEvents.length - 1)}
+                        value={replayIndex}
+                        onChange={(e) => setReplayIndex(+e.target.value)}
+                      />
+                      <select
+                        aria-label="Replay speed"
+                        value={speed}
+                        onChange={(e) => setSpeed(+e.target.value)}
+                      >
+                        {[0.5, 1, 2, 4].map((s) => (
+                          <option key={s} value={s}>
+                            {s}×
+                          </option>
+                        ))}
+                      </select>
+                      <small>Recorded playback · No commands executed</small>
+                    </div>
+                  )}
+                  <div className="log-list">
+                    {bottom === 'AI usage' ? (
+                      <Usage events={runEvents} />
+                    ) : (
+                      visibleEvents
+                        .filter((e) =>
+                          bottom === 'Terminal'
+                            ? e.type.startsWith('command.')
+                            : bottom === 'Communication'
+                              ? e.type === 'agent.message'
+                              : true,
+                        )
+                        .slice(-200)
+                        .reverse()
+                        .map((e) => (
+                          <div key={e.seq} className="log-row">
+                            <time>{new Date(e.timestamp).toLocaleTimeString()}</time>
+                            <span className="log-agent">{e.agentId || 'system'}</span>
+                            <span
+                              className={
+                                'event-type ' + (e.type.includes('failed') ? 'error-text' : '')
+                              }
+                            >
+                              {e.type}
+                            </span>
+                            <pre>{JSON.stringify(e.payload)}</pre>
+                          </div>
+                        ))
+                    )}
+                    {!visibleEvents.length && bottom !== 'AI usage' && (
+                      <div className="quiet-empty">
+                        Runtime events will appear here when a run starts. No AI calls are used for
+                        monitoring.
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
+          </>
+        )}
+        <footer>
+          <span>
+            <i className={connected ? 'online' : 'offline'} /> Local workspace
+          </span>
+          <span>
+            Real execution only <span className="footer-dot">·</span>{' '}
+            {data?.settings.inspection || 'balanced'} mode <span className="footer-dot">·</span>{' '}
+            {data?.settings.queuePaused ? 'Queue paused' : 'Queue ready'}
+          </span>
+          <span>
+            TJR Agent Studio <small>v0.1.0</small>
+          </span>
+        </footer>
+      </main>
+      {showCreate && (
+        <div className="modal-backdrop">
+          <form
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Add a project"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(async () => {
+                const p = await api<Project>('/projects', 'POST', {
+                  name,
+                  path: createNew ? undefined : localPath,
+                  create: createNew,
+                });
+                setProjectId(p.id);
+                setShowCreate(false);
+                setName('');
+                setLocalPath('');
+                setNav('Dashboard');
+              });
+            }}
+          >
+            <div className="section-title">
+              <h2>
+                <Folder size={20} /> Add a project
+              </h2>
+              <button
+                type="button"
+                className="icon"
+                aria-label="Close dialog"
+                onClick={() => setShowCreate(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p>Each project has its own workspace, memory, and run history.</p>
+            <label>
+              Project name
+              <input
+                autoFocus
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={100}
+              />
+            </label>
+            <label>
+              Workspace
+              <select
+                value={String(createNew)}
+                onChange={(e) => setCreateNew(e.target.value === 'true')}
+              >
+                <option value="true">Create new local workspace</option>
+                <option value="false">Open existing local directory</option>
+              </select>
+            </label>
+            {!createNew && (
+              <label>
+                Absolute directory path
+                <input
+                  required
+                  placeholder="/Users/you/Projects/my-app"
+                  value={localPath}
+                  onChange={(e) => setLocalPath(e.target.value)}
+                />
+              </label>
+            )}
+            <p className="muted">
+              GitHub: clone the repository locally, then open its directory here. In-app cloning is
+              planned.
+            </p>
+            <button className="primary" disabled={busy}>
+              Add project <ArrowUpRight size={15} />
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+function EventRow({ event }: { event: StudioEvent }) {
+  return (
+    <div className="timeline-event">
+      <div>
+        <span className="timeline-dot" />
+        <strong>{event.type}</strong>
+        <time>{new Date(event.timestamp).toLocaleTimeString()}</time>
+      </div>
+      <pre>{JSON.stringify(event.payload, null, 2)}</pre>
+    </div>
+  );
+}
+function Usage({ events }: { events: StudioEvent[] }) {
+  const usage = events.filter((e) => e.type === 'usage.updated');
+  return usage.length ? (
+    <div className="usage-list">
+      {usage.map((e) => (
+        <div key={e.seq}>
+          <strong>
+            {e.agentId} · {e.taskId?.slice(0, 8)}
+          </strong>
+          <pre>{JSON.stringify(e.payload.usage, null, 2)}</pre>
+        </div>
+      ))}
+      <p>Usage limits and remaining quota: Not available. No paid fallback.</p>
+    </div>
+  ) : (
+    <div className="quiet-empty">
+      Token usage: Not available. Usage appears only when reported by the engine.
+    </div>
+  );
+}
+function SettingsForm({ value, save }: { value: Settings; save: (s: Settings) => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(draft);
+      }}
+    >
+      {(['maxConcurrent', 'maxRetries', 'maxRuntime'] as const).map((key) => (
+        <label key={key}>
+          {key === 'maxConcurrent'
+            ? 'Maximum concurrent agents'
+            : key === 'maxRetries'
+              ? 'Maximum retries (manual)'
+              : 'Maximum runtime (seconds)'}
+          <input
+            type="number"
+            min={key === 'maxRuntime' ? 10 : key === 'maxRetries' ? 0 : 1}
+            max={key === 'maxRuntime' ? 3600 : key === 'maxRetries' ? 5 : 8}
+            value={draft[key]}
+            onChange={(e) => setDraft({ ...draft, [key]: +e.target.value })}
+          />
+        </label>
+      ))}
+      <label>
+        Inspection mode
+        <select
+          value={draft.inspection}
+          onChange={(e) =>
+            setDraft({ ...draft, inspection: e.target.value as Settings['inspection'] })
+          }
+        >
+          <option value="eco">Eco</option>
+          <option value="balanced">Balanced</option>
+          <option value="deep">Deep inspection (manual source review)</option>
+        </select>
+      </label>
+      <p>
+        Human approval: Enabled
+        <br />
+        Automatic production deployment: Disabled
+        <br />
+        Failed tasks require a manual retry.
+      </p>
+      <button className="primary">Save settings</button>
+    </form>
+  );
+}
+function AgentBuilder({
+  agents,
+  selectedId,
+  select,
+  save,
+}: {
+  agents: Agent[];
+  selectedId: string;
+  select: (id: string) => void;
+  save: (a: Agent) => void;
+}) {
+  const [draft, setDraft] = useState<Agent>();
+  useEffect(() => setDraft(agents.find((a) => a.id === selectedId)), [selectedId, agents]);
+  return (
+    <div className="builder-grid">
+      <article className="card">
+        <div className="section-title">
+          <h2>Agent registry</h2>
+          <button
+            className="icon"
+            aria-label="Add custom agent"
+            onClick={() =>
+              setDraft({
+                id: 'custom-' + Date.now(),
+                name: 'Custom Agent',
+                role: 'Custom specialist',
+                description: 'Describe this agent',
+                instructions: 'Work on the assigned task within project security policy.',
+                provider: 'codex',
+                model: '',
+                tools: ['sandboxed runtime tools'],
+                permission: 'read-only',
+                enabled: true,
+                maxRuntime: 600,
+                maxRetry: 2,
+                dependencies: [],
+              })
+            }
+          >
+            <Plus size={17} />
+          </button>
+        </div>
+        {agents.map((a) => (
+          <button
+            key={a.id}
+            className={'registry-row ' + (draft?.id === a.id ? 'selected' : '')}
+            onClick={() => select(a.id)}
+          >
+            <Box size={15} />
+            {a.name}
+            <span>{a.enabled ? 'Enabled' : 'Disabled'}</span>
+          </button>
+        ))}
+      </article>
+      {draft && (
+        <article className="card">
+          <h2>Configure agent</h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save(draft);
+              select(draft.id);
+            }}
+          >
+            {(['name', 'role', 'description', 'model'] as const).map((key) => (
+              <label key={key}>
+                {key}
+                <input
+                  value={draft[key]}
+                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                  required={key !== 'model'}
+                  placeholder={key === 'model' ? 'Use Codex default model' : ''}
+                />
+              </label>
+            ))}
+            <label>
+              System instructions
+              <textarea
+                rows={8}
+                value={draft.instructions}
+                onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
+              />
+            </label>
+            <label>
+              Permission ceiling
+              <select
+                value={draft.permission}
+                onChange={(e) =>
+                  setDraft({ ...draft, permission: e.target.value as Agent['permission'] })
+                }
+              >
+                <option value="read-only">Read-only</option>
+                <option value="workspace-write">Workspace write</option>
+              </select>
+            </label>
+            <label>
+              Maximum runtime (seconds)
+              <input
+                type="number"
+                min={10}
+                max={3600}
+                value={draft.maxRuntime}
+                onChange={(e) => setDraft({ ...draft, maxRuntime: +e.target.value })}
+              />
+            </label>
+            <label>
+              Maximum retries
+              <input
+                type="number"
+                min={0}
+                max={5}
+                value={draft.maxRetry}
+                onChange={(e) => setDraft({ ...draft, maxRetry: +e.target.value })}
+              />
+            </label>
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={draft.enabled}
+                onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+              />{' '}
+              Agent enabled
+            </label>
+            <p className="muted">
+              Provider: Codex CLI. Tools are controlled by the runtime sandbox; per-tool permissions
+              and alternative providers are planned.
+            </p>
+            <button className="primary">Save agent</button>
+          </form>
+        </article>
+      )}
+    </div>
+  );
+}

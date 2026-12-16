@@ -1,0 +1,5 @@
+{
+  "id": "code-review",
+  "name": "Code review",
+  "prompt": "Review the current source and changes in read-only mode. Report actionable correctness, security and maintainability findings with file references. Scope:"
+}
