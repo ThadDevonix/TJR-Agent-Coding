@@ -1,3 +1,4 @@
+import { registerMobileTests, type MobileExecutor } from './mobile-tests.js';
 import { timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
@@ -52,6 +53,7 @@ const settingsSchema = z.object({
 export async function createApp(
   options: {
     lanAccess?: { hosts: string[]; password: string };
+    mobileExecutor?: MobileExecutor;
     dataDir?: string;
     provider?: Provider;
     claudeProvider?: Provider;
@@ -389,6 +391,8 @@ export async function createApp(
     streams.add(close);
     req.raw.on('close', close);
   });
+  const mobileTests = registerMobileTests(app, store, options.mobileExecutor);
+  orchestrator.prepareMobileTest = mobileTests.prepare;
   if (existsSync(path.resolve('dist/web')))
     await app.register(fastifyStatic, { root: path.resolve('dist/web'), prefix: '/' });
   app.addHook('preClose', async () => {

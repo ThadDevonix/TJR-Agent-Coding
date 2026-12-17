@@ -2913,3 +2913,55 @@ dd {
     animation: none;
   }
 }
+
+.command-workspace > .mobile-tests-panel {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+.mobile-tests summary {
+  cursor: pointer;
+  color: var(--command-heading);
+}
+.mobile-tests p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.mobile-test-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mobile-test-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+}
+.mobile-job {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.mobile-job pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 11px;
+}
+.mobile-job img {
+  max-width: 180px;
+  max-height: 260px;
+  object-fit: contain;
+  margin-top: 8px;
+}
+@media (max-width: 850px) {
+  .command-workspace > .mobile-tests-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

@@ -1,3 +1,4 @@
+import MobileTests from './MobileTests';
 import masterAgentImage from './assets/master-agent.png';
 import { useEffect, useLayoutEffect, useId, useState, useCallback, useRef } from 'react';
 import {
@@ -1153,6 +1154,16 @@ export default function App() {
                         : engineName + ' disconnected — run will report connection errors'}
                     </small>
                   </form>
+                  <div className="mobile-tests-panel">
+                    <MobileTests
+                      key={projectId}
+                      projectId={projectId}
+                      onAttach={(image) => {
+                        if (images.length >= 3) throw new Error('แนบภาพได้สูงสุด 3 รูป ลบภาพเดิมก่อน');
+                        setImages((current) => [...current, image]);
+                      }}
+                    />
+                  </div>
                   {visibleRun && (
                     <section
                       className={
