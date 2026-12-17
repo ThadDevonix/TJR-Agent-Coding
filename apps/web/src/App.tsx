@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useState, useCallback, useRef, useId } from 'react';
+import masterAgentImage from './assets/master-agent.png';
+import { useEffect, useLayoutEffect, useId, useState, useCallback, useRef } from 'react';
 import {
   ImagePlus,
   Activity,
@@ -82,6 +83,34 @@ function Empty({ title, children }: { title: string; children?: React.ReactNode 
     </div>
   );
 }
+function WorkingTimer({ run }: { run: Run }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const starts = run.tasks.map((task) => Date.parse(task.startedAt ?? '')).filter(Number.isFinite);
+  if (!starts.length) return null;
+  const seconds = Math.max(0, Math.floor((now - Math.min(...starts)) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const clock = `${hours ? String(hours).padStart(2, '0') + ':' : ''}${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  return (
+    <span className="working-timer" aria-label="เวลาตั้งแต่เริ่มงาน" aria-live="off">
+      {clock}
+    </span>
+  );
+}
+function MasterFace() {
+  return (
+    <img
+      className="master-humanoid master-face"
+      src={masterAgentImage}
+      alt="Master Agent ใบหน้า AI โครงข่ายสีฟ้า"
+      draggable={false}
+    />
+  );
+}
 function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
   const gradientPrefix = 'fiber' + useId().replace(/[^a-z0-9]/gi, '');
   // SVG <animate> ignores CSS, so honour the OS reduced-motion setting here.
@@ -108,41 +137,17 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
       className={
         'network-agent network-' +
         status(agent.id) +
-        (agent.id === 'master' ? ' network-master' : '')
+        (agent.id === 'master'
+          ? ' network-master' +
+            (run?.status === 'working' && status('master') !== 'working'
+              ? ' network-coordinating'
+              : '')
+          : '')
       }
       title={agent.name}
     >
       <span className="network-avatar">
-        {agent.id === 'master' ? (
-          <svg className="master-humanoid" viewBox="0 0 80 108" role="img" aria-label="หุ่น AI ทรงคน">
-            <g
-              fill="var(--command-bg)"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            >
-              <path d="M40 7V2M36 2h8" />
-              <rect x="24" y="10" width="32" height="25" rx="9" />
-              <path d="M34 35v6h12v-6" />
-              <path d="M25 41h30l5 29-10 7H30l-10-7Z" />
-              <path d="m23 44-9 5-5 23 7 3 10-22M57 44l9 5 5 23-7 3-10-22" />
-              <path d="m31 77-4 24h10l3-22 3 22h10l-4-24M26 102h12M42 102h12" />
-            </g>
-            <g fill="currentColor">
-              <rect x="30" y="19" width="7" height="4" rx="2" />
-              <rect x="43" y="19" width="7" height="4" rx="2" />
-              <circle cx="40" cy="55" r="5" />
-            </g>
-            <path
-              d="M35 28h10M32 66h16"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-        ) : (
-          <Box size={18} />
-        )}
+        {agent.id === 'master' ? <MasterFace /> : <Box size={18} />}
       </span>
       <span>{agent.name.replace(/ Agent| Developer| Engineer/g, '')}</span>
       <small>
@@ -193,6 +198,59 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
         })
         .filter((edge) => edge !== null),
     ) ?? [];
+  const assignedTasks =
+    run?.mode === 'automatic'
+      ? run.tasks.filter(
+          (task) =>
+            task.status === 'working' &&
+            task.dependencies.some((id) =>
+              run.tasks.some((parent) => parent.id === id && parent.agentId === 'master'),
+            ),
+        )
+      : [];
+  const completionKey = (run?.tasks ?? [])
+    .filter((task) => task.status === 'completed')
+    .map((task) => task.id)
+    .join(',');
+  const seenCompletion = useRef({ runId: run?.id, ids: new Set(completionKey.split(',')) });
+  const [replyTask, setReplyTask] = useState<Task | undefined>();
+  useEffect(() => {
+    const completed = (run?.tasks ?? []).filter((task) => task.status === 'completed');
+    if (seenCompletion.current.runId !== run?.id) {
+      seenCompletion.current = { runId: run?.id, ids: new Set(completed.map((task) => task.id)) };
+      setReplyTask(undefined);
+      return;
+    }
+    const reply = completed.find(
+      (task) => task.agentId !== 'master' && !seenCompletion.current.ids.has(task.id),
+    );
+    seenCompletion.current.ids = new Set(completed.map((task) => task.id));
+    if (!reply || run?.mode !== 'automatic') return;
+    setReplyTask(reply);
+  }, [completionKey, run?.id]);
+  useEffect(() => {
+    if (!replyTask) return;
+    const timer = setTimeout(() => setReplyTask(undefined), 3500);
+    return () => clearTimeout(timer);
+  }, [replyTask]);
+  const [visitIndex, setVisitIndex] = useState(0);
+  useEffect(() => {
+    if (assignedTasks.length < 2) return;
+    const timer = setInterval(() => setVisitIndex((value) => value + 1), 4500);
+    return () => clearInterval(timer);
+  }, [assignedTasks.length]);
+  const visitingTask = assignedTasks[visitIndex % Math.max(1, assignedTasks.length)];
+  const targetNode = nodes.find((node) => node.id === visitingTask?.agentId);
+  const masterNode = nodes.find((node) => node.id === 'master');
+  if (targetNode && masterNode && !reduceMotion) {
+    masterNode.position = {
+      x: masterNode.position.x + (targetNode.position.x - masterNode.position.x) * 0.24,
+      y: masterNode.position.y + (targetNode.position.y - masterNode.position.y) * 0.24,
+    };
+  }
+  const facingNode = targetNode ?? nodes.find((node) => node.id === replyTask?.agentId);
+  const faceRight = facingNode && masterNode && facingNode.position.x > masterNode.position.x;
+  const replyNode = nodes.find((node) => node.id === replyTask?.agentId);
   const links = [
     ...(master ? members.map((agent) => ({ source: master.id, target: agent.id })) : []),
     ...dependencies,
@@ -201,7 +259,32 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
     ...new Map(links.map((edge) => [edge.source + ':' + edge.target, edge])).values(),
   ];
   return (
-    <div className="agent-network" aria-label="แผนผัง Agent ทั้งทีม">
+    <div
+      className={
+        'agent-network' +
+        (faceRight ? ' master-face-right' : ' master-face-left') +
+        (visitingTask ? ' master-speaking' : '')
+      }
+      aria-label="แผนผัง Agent ทั้งทีม"
+    >
+      {replyTask && (
+        <div className="master-reply-caption" role="status">
+          {agents.find((agent) => agent.id === replyTask.agentId)?.name ?? replyTask.agentId}{' '}
+          ส่งผลกลับให้ Master<small>{replyTask.output.slice(0, 180) || replyTask.title}</small>
+        </div>
+      )}
+      {visitingTask && (
+        <div className="master-handoff-caption" role="status">
+          <span>
+            Master ส่งงานให้{' '}
+            <strong>
+              {agents.find((agent) => agent.id === visitingTask.agentId)?.name ??
+                visitingTask.agentId}
+            </strong>
+          </span>
+          <small>{visitingTask.title}</small>
+        </div>
+      )}
       <svg viewBox="-10 0 1320 530" role="img" aria-label="Agent และเส้นเชื่อมการทำงาน">
         <defs>
           <filter id={gradientPrefix + 'blur'} x="-20%" y="-20%" width="140%" height="140%">
@@ -313,6 +396,15 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
             </g>
           );
         })}
+        {replyNode && masterNode && !reduceMotion && (
+          <circle r="4" fill="#b4e57a" className="reply-light">
+            <animateMotion
+              dur="1s"
+              repeatCount="3"
+              path={`M${replyNode.position.x + 45},${replyNode.position.y + 20} L${masterNode.position.x + 45},${masterNode.position.y + 20}`}
+            />
+          </circle>
+        )}
         {nodes.map((node) => (
           <foreignObject
             key={node.id}
@@ -354,6 +446,7 @@ export default function App() {
   };
   const [projectId, setProjectId] = useState(() => remembered('tjr.projectId'));
   const [runId, setRunId] = useState('');
+  const [handoffRunId, setHandoffRunId] = useState('');
   const [taskId, setTaskId] = useState('');
   const [agentId, setAgentId] = useState('master');
   const [tab, setTab] = useState('Activity');
@@ -486,14 +579,18 @@ export default function App() {
       localStorage.setItem('tjr.promptDraft', prompt);
     } catch {}
   }, [projectId, prompt]);
-  // Forget a remembered project that no longer exists. Checked once, on the first load only:
-  // a project opened or created later may not be in the state list until the next refresh.
+  // Browser storage is scoped to the URL origin (localhost and LAN IP differ).
+  // Restore from server history when this browser/origin has no valid selection.
   const restoredProjectChecked = useRef(false);
   useEffect(() => {
     if (!data || restoredProjectChecked.current) return;
     restoredProjectChecked.current = true;
-    if (projectId && !data.projects.some((p) => p.id === projectId && !p.archived))
-      setProjectId('');
+    if (projectId && data.projects.some((p) => p.id === projectId && !p.archived)) return;
+    const active = data.projects.filter((p) => !p.archived);
+    const latest = [...data.runs]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .find((run) => active.some((p) => p.id === run.projectId));
+    setProjectId(latest?.projectId ?? (active.length === 1 ? active[0].id : ''));
   }, [data, projectId]);
   // Brief reconnects are normal; only warn when the server stays unreachable.
   useEffect(() => {
@@ -829,6 +926,7 @@ export default function App() {
                           lightModel: permission === 'read-only' && lightModel,
                         });
                         setRunId(created.id);
+                        setHandoffRunId(created.id);
                         setPrompt('');
                         setImages([]);
                         setNav('Dashboard');
@@ -1008,13 +1106,45 @@ export default function App() {
                         ระบบเลือกทีมให้{manual.length ? ' (เลือก Agent เองในขั้นสูง)' : 'อัตโนมัติ'} ·
                         ตรวจและอนุมัติก่อนเริ่มงาน
                       </small>
-                      <button
-                        className="primary"
-                        disabled={busy || loadingImages || !projectId || !prompt.trim()}
-                        type="submit"
-                      >
-                        เริ่มงาน <ArrowUpRight size={15} />
-                      </button>
+                      <div className="work-action-buttons">
+                        <button
+                          className="primary"
+                          disabled={busy || loadingImages || !projectId || !prompt.trim()}
+                          type="submit"
+                        >
+                          เริ่มงาน <ArrowUpRight size={15} />
+                        </button>
+                        {visibleRun?.status === 'waiting_approval' && (
+                          <span
+                            className={
+                              'approval-handoff' +
+                              (handoffRunId === visibleRun.id ? ' handoff-animate' : '')
+                            }
+                            key={visibleRun.id}
+                          >
+                            <span className="handoff-trail" aria-hidden="true">
+                              <span />
+                              <ChevronRight size={14} />
+                            </span>
+                            <button
+                              className="primary approve-work-button"
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void act(() =>
+                                  api('/runs/' + visibleRun.id + '/approval', 'POST', {
+                                    approved: true,
+                                    grantWorkspaceWrite:
+                                      visibleRun.permission === 'workspace-write',
+                                  }),
+                                )
+                              }
+                            >
+                              อนุมัติและเริ่มงาน
+                            </button>
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <small>
                       Approval required before execution ·{' '}
@@ -1050,7 +1180,7 @@ export default function App() {
                         {!connected && <p>การเชื่อมต่อสถานะขาดหาย ข้อมูลอาจยังไม่อัปเดต</p>}
                       </div>
                       {visibleRun.status === 'waiting_approval' && (
-                        <>
+                        <div className="pending-run-info">
                           <p>
                             {visibleRun.permission === 'workspace-write'
                               ? 'อนุมัติเพื่อให้ Agent เริ่มพัฒนาและแก้ไฟล์ในโปรเจกต์นี้'
@@ -1081,26 +1211,26 @@ export default function App() {
                               </>
                             )}
                           </p>
-                          <button
-                            className="primary"
-                            disabled={busy}
-                            onClick={() =>
-                              void act(() =>
-                                api('/runs/' + visibleRun.id + '/approval', 'POST', {
-                                  approved: true,
-                                  grantWorkspaceWrite: visibleRun.permission === 'workspace-write',
-                                }),
-                              )
-                            }
-                          >
-                            อนุมัติและเริ่มงาน
-                          </button>
-                        </>
+                        </div>
                       )}
                       <div className="agent-live-heading">
                         <h3>
                           Agent · การทำงานสด · {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
                         </h3>
+                      </div>
+                      <AgentNetwork agents={data.agents} run={visibleRun} />
+                    </section>
+                  )}
+                  {visibleRun && (
+                    <section className="agent-activity" aria-label="กิจกรรมและรายละเอียดงาน">
+                      <div className="activity-toolbar">
+                        <button
+                          type="button"
+                          className="secondary live-follow-button"
+                          onClick={() => setFollowActivity((current) => !current)}
+                        >
+                          {followActivity ? 'หยุดเลื่อนชั่วคราว' : 'ติดตามข้อความล่าสุด'}
+                        </button>
                         {visibleRun.status === 'working' && (
                           <span className="agent-working-badge" role="status">
                             กำลังทำงาน
@@ -1109,21 +1239,10 @@ export default function App() {
                               <i>.</i>
                               <i>.</i>
                             </span>
+                            <WorkingTimer run={visibleRun} />
                           </span>
                         )}
                       </div>
-                      <AgentNetwork agents={data.agents} run={visibleRun} />
-                    </section>
-                  )}
-                  {visibleRun && (
-                    <section className="agent-activity" aria-label="กิจกรรมและรายละเอียดงาน">
-                      <button
-                        type="button"
-                        className="secondary live-follow-button"
-                        onClick={() => setFollowActivity((current) => !current)}
-                      >
-                        {followActivity ? 'หยุดเลื่อนชั่วคราว' : 'ติดตามข้อความล่าสุด'}
-                      </button>
                       <div
                         className="agent-live-feed"
                         ref={liveFeed}

@@ -179,3 +179,35 @@ Codex ENOENT failures now explain missing executable/server PATH or missing work
 Direct write routing is now limited to cosmetic text/color/font/spacing edits. New functionality such as search goes through planning by default, which is instructed to cover requirements, design, implementation and testing. Non-cosmetic write requests automatically enable independent QA regardless of the optional UI flag and reject creation if QA is disabled; existing QA task dependency insertion handles review ordering. Manual specialist selections remain respected but feature QA is still required. Classification is heuristic and QA task completion is not a machine-enforced test-pass verdict.
 
 Feature work now requires enabled Reviewer and adds a review task when absent. Security is also required/added for keyword-matched API/auth/user-data/payment/upload/network work. Reviewer/Security run read-only even under a write grant. Existing planner review tasks are retained. This is heuristic coverage, not a guaranteed security verdict. Real-model review behavior remains unverified.
+
+Working badge shows elapsed wall time since the earliest task startedAt, updated every second while mounted. Restores from server timestamps after refresh and includes time between tasks/retries; not CPU time or a completion estimate.
+
+Master portrait replaced with hand-built SVG side-profile AI face inspired by the supplied reference: clipped wire mesh, light points, temple circuits and cyan glow. Stylized vector interpretation rather than an exact image reproduction.
+
+Restore fallback: if browser selection is absent/invalid (e.g. different LAN origin), select the latest server run with an active project, or the only active project. Drafts remain browser-origin-local; this does not recover missing/deleted server databases.
+
+Moved the working status badge and elapsed timer beside the pause/follow control above the live log; toolbar wraps on narrow screens.
+
+Moved pending-run approval beside the blue create/start button (right side). Approval uses type=button and appears only for the visible pending run; disabled while a request is in progress. Existing permission/grant semantics unchanged.
+
+Run status card moved to the upper right of the Agent panel with bounded scrollable text; graph spans below the compact header. Pending plan info and answer area also have bounded internal scrolling. Browser visual verification pending.
+
+Master portrait now uses the user-provided MTJR.png directly as a bundled static asset, replacing the approximate SVG. Existing working glow and dispatch animations remain.
+
+After successful run creation, an animated light trail points from Start toward Approval and briefly highlights Approval. No automatic approval or focus/click movement; reduced motion disables animation.
+
+Working nodes now have gentle glow breathing and an orbit ring; working Master adds slight float/tilt, face light breathing and a scanning light overlay. Effects are restricted to actual working task states and disabled with reduced motion. Visual motion review remains pending.
+
+Master moves partway toward currently working specialists with actual Master task dependencies, with a factual assignment caption. Concurrent recipients rotate every 4.5 seconds; direct specialist runs do not imply Master involvement. This visualizes assignments, not invented dialogue. Reduced motion keeps Master stationary.
+
+Master now has a separate gentle monitoring effect while the run is working and its own task is not active. This does not mark Master as executing or invent a model call. Actual Master execution keeps its stronger effects; all motion stops with the run and respects reduced motion.
+
+2D Master interaction uses mirrored face orientation toward active recipients, gentle nod motion and existing assignment light links. Newly observed completed specialist tasks in automatic runs briefly display actual output excerpts and a return light. Historical completions on initial load do not replay. No generated dialogue or additional model calls; reduced motion disables movement.
+
+### Authorized local mobile tooling
+
+Runtime implementation and QA instructions allow project-scoped local Xcode simulator and Android SDK/Gradle tests using installed tools, with workspace-local iOS outputs, no signing/credentials/install/wipe actions, and explicit sandbox blocker reporting. Host checks found Xcode, available iOS simulators (listing required approved host access), Android Studio, Android SDK emulator/platform-tools and bundled Java 17. No mobile app build, emulator UI test or physical-device execution verified. This is instruction-level authorization; sandbox access is unchanged and no dedicated mobile execution bridge exists.
+
+### External PONIX mobile build verification (2026-12-17)
+
+Verified against the user-selected `ponix-plus-dev/mobile-app-new-design`: TypeScript passed; Android JavaScript bundle export passed under Node 22 (not an APK or emulator UI test). Jest: 188 suites passed/1 failed, 1457 tests passed/1 failed; CouponInlineEntry could not find the expected coupon text and reported missing i18next test context. For iOS, generated native files in an isolated /tmp copy, prepared 139 Pods and built PONIXPlus with Xcode 27.2 for generic iOS Simulator, Debug, code signing disabled: BUILD SUCCEEDED. Original application source was not edited. No simulator app launch, interaction tests or physical-device tests were performed. This host verification does not prove Studio sandbox access to the same tools.

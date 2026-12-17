@@ -48,3 +48,86 @@ test('keeps a newly opened project selected before the project list refreshes', 
   await page.getByRole('button', { name: 'Select project', exact: true }).click();
   await expect(page.locator('.target-ready strong')).toHaveText('Just opened');
 });
+
+test('restores latest project and answer without browser storage', async ({ page }) => {
+  await page.route('**/api/state', (route) =>
+    route.fulfill({
+      json: {
+        ...state,
+        projects: [
+          ...state.projects,
+          { id: 'q', name: 'Other', path: '/tmp/other', archived: false },
+        ],
+        runs: [
+          {
+            id: 'r',
+            projectId: 'p',
+            prompt: 'คำถามเดิม',
+            status: 'completed',
+            createdAt: '2026-12-17T01:00:00Z',
+            permission: 'read-only',
+            mode: 'manual',
+            tasks: [
+              {
+                id: 't',
+                agentId: 'frontend',
+                title: 'Answer',
+                status: 'completed',
+                output: 'คำตอบเดิม',
+                dependencies: [],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.locator('.target-ready strong')).toHaveText('Remembered');
+  await expect(page.getByRole('region', { name: 'คำตอบจากคำสั่ง' })).toContainText('คำตอบเดิม');
+  await page.reload();
+  await expect(page.locator('.target-ready strong')).toHaveText('Remembered');
+  await expect(page.getByRole('region', { name: 'คำตอบจากคำสั่ง' })).toContainText('คำตอบเดิม');
+});
+
+test('shows approval beside start only after creating a pending run', async ({ page }) => {
+  let pending: any[] = [];
+  let creates = 0;
+  let approvals = 0;
+  await page.route('**/api/state', (route) => route.fulfill({ json: { ...state, runs: pending } }));
+  await page.route('**/api/runs', async (route) => {
+    creates++;
+    pending = [
+      {
+        id: 'r',
+        projectId: 'p',
+        prompt: 'ดูหน้าหลัก',
+        permission: 'read-only',
+        status: 'waiting_approval',
+        mode: 'manual',
+        createdAt: new Date().toISOString(),
+        tasks: [],
+      },
+    ];
+    await route.fulfill({ json: pending[0] });
+  });
+  await page.route('**/api/runs/r/approval', async (route) => {
+    approvals++;
+    pending[0].status = 'queued';
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/');
+  const actions = page.locator('.work-action-buttons');
+  await expect(actions.getByRole('button', { name: 'อนุมัติและเริ่มงาน', exact: true })).toHaveCount(0);
+  await page.getByLabel('Task prompt').fill('ดูหน้าหลัก');
+  await actions.getByRole('button', { name: 'เริ่มงาน', exact: true }).click();
+  const approve = actions.getByRole('button', { name: 'อนุมัติและเริ่มงาน', exact: true });
+  await expect(approve).toBeEnabled();
+  const startBox = await actions.getByRole('button', { name: 'เริ่มงาน', exact: true }).boundingBox();
+  const approveBox = await approve.boundingBox();
+  expect(approveBox!.x).toBeGreaterThan(startBox!.x);
+  await approve.click();
+  await expect(approve).toHaveCount(0);
+  expect(creates).toBe(1);
+  expect(approvals).toBe(1);
+});
