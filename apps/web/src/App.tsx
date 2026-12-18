@@ -1230,6 +1230,9 @@ export default function App() {
                         <h3>
                           Agent · การทำงานสด · {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
                         </h3>
+                        <TokenCount events={events.filter((e) => e.runId === visibleRun.id)} />
+                        <QuotaLeft events={events} engine="codex" />
+                        <QuotaLeft events={events} engine="claude" />
                       </div>
                       <AgentNetwork agents={data.agents} run={visibleRun} />
                     </section>
@@ -2128,7 +2131,10 @@ export default function App() {
                   )}
                   <div className="log-list">
                     {bottom === 'AI usage' ? (
-                      <Usage events={runEvents} scope={runId ? 'this run' : projectId ? 'this project' : 'all runs'} />
+                      <Usage
+                        events={runEvents}
+                        scope={runId ? 'this run' : projectId ? 'this project' : 'all runs'}
+                      />
                     ) : (
                       visibleEvents
                         .filter((e) =>
@@ -2299,6 +2305,69 @@ function EventRow({ event }: { event: StudioEvent }) {
     </div>
   );
 }
+function TokenCount({ events }: { events: StudioEvent[] }) {
+  const t = runTokenTotals(events);
+  return (
+    <span
+      className="token-count"
+      title={
+        t.reports
+          ? `input ${t.input.toLocaleString()} (cached ${t.cached.toLocaleString()}) · output ${t.output.toLocaleString()} · ${t.reports} engine reports`
+          : 'Engine has not reported token usage for this run yet'
+      }
+    >
+      <Zap size={12} />
+      {t.reports ? (
+        <>
+          <strong>ใช้ไป {t.total.toLocaleString()} tokens</strong>
+          <small>
+            input {t.input.toLocaleString()} (cached {t.cached.toLocaleString()}) · output{' '}
+            {t.output.toLocaleString()}
+          </small>
+        </>
+      ) : (
+        'tokens: ยังไม่มีรายงาน'
+      )}
+    </span>
+  );
+}
+type QuotaWindow = { usedPercent: number; windowMinutes: number; resetsAt: number };
+const quotaWindowLabel = (m: number) =>
+  m === 10080 ? 'สัปดาห์' : m % 1440 === 0 ? `${m / 1440} วัน` : `${Math.round(m / 60)} ชม.`;
+function QuotaLeft({ events, engine }: { events: StudioEvent[]; engine: 'codex' | 'claude' }) {
+  // Account-wide, so the latest report from any run is the most current one.
+  const latest = [...events]
+    .reverse()
+    .find((e) => e.type === 'usage.quota' && (e.payload?.engine ?? 'codex') === engine);
+  if (!latest) return null;
+  const q = latest.payload as { primary?: QuotaWindow; secondary?: QuotaWindow };
+  const now = Date.now() / 1000;
+  const part = (w: QuotaWindow | undefined, resetFormat: 'time' | 'date') => {
+    if (!w) return null;
+    if (w.resetsAt && w.resetsAt < now) return `${quotaWindowLabel(w.windowMinutes)} รีเซ็ตแล้ว`;
+    const reset = w.resetsAt ? new Date(w.resetsAt * 1000) : undefined;
+    const when = reset
+      ? resetFormat === 'time'
+        ? reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : reset.toLocaleDateString([], { day: '2-digit', month: '2-digit' })
+      : '';
+    return `${quotaWindowLabel(w.windowMinutes)} ${Math.max(0, Math.round(100 - w.usedPercent))}%${when ? ` (รีเซ็ต ${when})` : ''}`;
+  };
+  const parts = [part(q.primary, 'time'), part(q.secondary, 'date')].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <span
+      className="token-count quota-left"
+      title={`Reported by ${engine === 'claude' ? 'Claude' : 'Codex'} at ${new Date(latest.timestamp).toLocaleString()}`}
+    >
+      {engine === 'claude' ? 'Claude' : 'GPT'} เหลือ {parts.join(' · ')}
+      <small>
+        · ณ{' '}
+        {new Date(latest.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </small>
+    </span>
+  );
+}
 function runTokenTotals(events: StudioEvent[]) {
   return sumTokenUsage(
     events.filter((e) => e.type === 'usage.updated').map((e) => e.payload?.usage),
@@ -2314,8 +2383,8 @@ function Usage({ events, scope }: { events: StudioEvent[]; scope: string }) {
           <span>Tokens used {scope}</span>
           <strong>{totals.total.toLocaleString()}</strong>
           <small>
-            input {totals.input.toLocaleString()} (cached {totals.cached.toLocaleString()}) ·
-            output {totals.output.toLocaleString()} · {totals.reports} engine report
+            input {totals.input.toLocaleString()} (cached {totals.cached.toLocaleString()}) · output{' '}
+            {totals.output.toLocaleString()} · {totals.reports} engine report
             {totals.reports === 1 ? '' : 's'}
           </small>
         </section>

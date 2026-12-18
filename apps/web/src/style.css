@@ -3006,3 +3006,32 @@ dd {
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }
+.token-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.token-count {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.token-count strong {
+  color: var(--text, inherit);
+  font-weight: 600;
+}
+.token-count small {
+  font-size: 10px;
+}
+.token-count + .quota-left {
+  margin-left: -4px;
+}
+.agent-live-heading .token-count:not(:last-child) {
+  margin-right: 0;
+}

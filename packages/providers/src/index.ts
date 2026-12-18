@@ -1,4 +1,5 @@
 import { resolveCodexBinary } from './codex-binary.js';
+import { readCodexQuota } from './codex-quota.js';
 import { mkdtemp, writeFile, rm, realpath, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -298,7 +299,12 @@ export class CodexProvider implements Provider {
         else if (code !== 0 || engineFailed)
           reject(new Error(error || `Codex exited with ${code}`));
         else if (!turnCompleted) reject(new Error('Codex exited without a completed turn event'));
-        else resolve({ output, threadId });
+        else
+          // Account quota as Codex itself recorded it; absence is fine and never blocks the task.
+          readCodexQuota(threadId)
+            .then((quota) => quota && o.onEvent('usage.quota', { ...quota }))
+            .catch(() => {})
+            .finally(() => resolve({ output, threadId }));
       });
     });
   }
@@ -381,9 +387,31 @@ export function translateClaudeEvent(
       });
     return events;
   }
-  if (event.type === 'rate_limit_event' && event.rate_limit_info?.status === 'rejected')
-    return [{ type: 'runtime.error', payload: { message: 'Claude usage limit reached' } }];
+  if (event.type === 'rate_limit_event') {
+    const out: { type: string; payload: Record<string, unknown> }[] = [];
+    const quota = claudeQuota(event.rate_limit_info);
+    if (quota) out.push({ type: 'usage.quota', payload: quota });
+    if (event.rate_limit_info?.status === 'rejected')
+      out.push({ type: 'runtime.error', payload: { message: 'Claude usage limit reached' } });
+    return out;
+  }
   return [];
+}
+/** Claude reports utilization as a 0–1 fraction per window; converted to percent used. */
+export function claudeQuota(info: any): Record<string, unknown> | undefined {
+  const win = (w: any, windowMinutes: number) =>
+    w && typeof w.utilization === 'number'
+      ? {
+          usedPercent: Math.round(w.utilization * 1000) / 10,
+          windowMinutes,
+          resetsAt: typeof w.resetsAt === 'number' ? w.resetsAt : 0,
+        }
+      : undefined;
+  const windows = info?.unifiedWindows ?? {};
+  const fallback = (type: string) => (info?.rateLimitType === type ? info : undefined);
+  const primary = win(windows.five_hour ?? fallback('five_hour'), 300);
+  const secondary = win(windows.seven_day ?? fallback('seven_day'), 10080);
+  return primary || secondary ? { engine: 'claude', primary, secondary } : undefined;
 }
 const claudeCapabilities = {
   streaming: true,
