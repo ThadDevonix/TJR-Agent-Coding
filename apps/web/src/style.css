@@ -3035,3 +3035,166 @@ dd {
 .agent-live-heading .token-count:not(:last-child) {
   margin-right: 0;
 }
+.master-reply-caption {
+  pointer-events: auto;
+  z-index: 5;
+}
+.master-reply-caption.pinned {
+  max-width: min(560px, 92%);
+}
+.reply-caption-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.reply-caption-head button {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.reply-caption-preview {
+  display: block;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.reply-caption-preview em {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  font-size: 10px;
+  color: #5cba86;
+}
+.reply-caption-full {
+  margin-top: 6px;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+}
+/* Master ↔ Agent speech bubble, anchored above Master's head */
+.agent-network foreignObject.master-bubble-anchor {
+  overflow: visible;
+  pointer-events: none;
+  transition:
+    x 1.3s ease-in-out,
+    y 1.3s ease-in-out;
+}
+.master-bubble-wrap {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.master-bubble {
+  position: relative;
+  pointer-events: auto;
+  width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: var(--command-input);
+  border: 1px solid #54d8fa;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.master-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--command-input);
+  border-right: 1px solid #54d8fa;
+  border-bottom: 1px solid #54d8fa;
+  transform: translateX(-50%) rotate(45deg);
+}
+.master-bubble.from-agent,
+.master-bubble.from-agent::after {
+  border-color: #5cba86;
+}
+.master-bubble.failed,
+.master-bubble.failed::after {
+  border-color: #e5484d;
+}
+.master-bubble-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.master-bubble-head span {
+  flex: 1;
+}
+.master-bubble-head small {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.master-bubble-head button {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.master-bubble-head button:hover {
+  color: var(--text);
+}
+.master-bubble-preview {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.master-bubble-preview em {
+  display: block;
+  margin-top: 4px;
+  font-style: normal;
+  font-size: 10px;
+  color: #54d8fa;
+}
+.master-bubble-full {
+  margin-top: 6px;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.master-bubble-skip {
+  align-self: flex-start;
+  margin-top: 6px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 10px;
+  text-decoration: underline;
+  cursor: pointer;
+}

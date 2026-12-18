@@ -237,3 +237,7 @@ Verified direct Expo launch on the current iPhone 17 Simulator: restarted the te
 Mobile approval UI hardening: requests now time out after 15 seconds without retrying mutations; mutation results update the job immediately instead of keeping all controls disabled through a second list request. Busy text and a prominent blue approval button explain request progress; timeout warns that the server may already have accepted a command. User-specific root cause is not confirmed from a screenshot.
 
 Live diagnosis found an actual native build working while device listing awaited approval. The panel now explains native serialization and labels pending approvals as waiting for the running command; cancellation of the running job remains available. No active user build was stopped.
+
+## Master ↔ Agent speech bubble (2026-12-18)
+
+In automatic runs a speech bubble above Master shows recorded Master → Agent assignments (task instructions, at `startedAt`) and Agent → Master replies (task output or error, at `endedAt`), oldest first. Each message stays until the user closes it; closing shows the next one, with a position counter and "skip all". Built only from persisted task data (`masterConversation`, unit-tested). Verified in Chromium via Playwright with mocked run state (`tests/e2e/agent-network.spec.ts` plus manual screenshots); not yet verified against a live engine run. Replaces the previous timed handoff/reply captions.

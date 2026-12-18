@@ -46,6 +46,7 @@ import type {
 } from '../../../packages/shared/src/types';
 import { workflowTemplates } from '../../../packages/shared/src/workflows';
 import { sumTokenUsage } from '../../../packages/shared/src/usage';
+import { masterConversation } from '../../../packages/shared/src/conversation';
 type State = { projects: Project[]; agents: Agent[]; runs: Run[]; settings: Settings };
 const navItems = [
   ['Dashboard', LayoutDashboard],
@@ -168,6 +169,8 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
     </div>
   );
   const master = agents.find((agent) => agent.id === 'master');
+  const agentName = (id: string) =>
+    agents.find((agent) => agent.id === id)?.name.replace(/ Agent| Developer| Engineer/g, '') ?? id;
   const nodes = [
     ...(master
       ? [
@@ -230,11 +233,16 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
     if (!reply || run?.mode !== 'automatic') return;
     setReplyTask(reply);
   }, [completionKey, run?.id]);
-  useEffect(() => {
-    if (!replyTask) return;
-    const timer = setTimeout(() => setReplyTask(undefined), 3500);
-    return () => clearTimeout(timer);
-  }, [replyTask]);
+  // Master ↔ Agent messages queue oldest first; each stays until the user closes it.
+  const conversation = masterConversation(run);
+  const [closedByRun, setClosedByRun] = useState<Record<string, string[]>>({});
+  const closed = new Set(run ? (closedByRun[run.id] ?? []) : []);
+  const bubble = conversation.find((message) => !closed.has(message.id));
+  const bubblePosition = bubble ? conversation.indexOf(bubble) + 1 : 0;
+  const closeMessages = (ids: string[]) =>
+    run && setClosedByRun((all) => ({ ...all, [run.id]: [...(all[run.id] ?? []), ...ids] }));
+  const [bubbleExpanded, setBubbleExpanded] = useState(false);
+  useEffect(() => setBubbleExpanded(false), [bubble?.id]);
   const [visitIndex, setVisitIndex] = useState(0);
   useEffect(() => {
     if (assignedTasks.length < 2) return;
@@ -269,24 +277,6 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
       }
       aria-label="แผนผัง Agent ทั้งทีม"
     >
-      {replyTask && (
-        <div className="master-reply-caption" role="status">
-          {agents.find((agent) => agent.id === replyTask.agentId)?.name ?? replyTask.agentId}{' '}
-          ส่งผลกลับให้ Master<small>{replyTask.output.slice(0, 180) || replyTask.title}</small>
-        </div>
-      )}
-      {visitingTask && (
-        <div className="master-handoff-caption" role="status">
-          <span>
-            Master ส่งงานให้{' '}
-            <strong>
-              {agents.find((agent) => agent.id === visitingTask.agentId)?.name ??
-                visitingTask.agentId}
-            </strong>
-          </span>
-          <small>{visitingTask.title}</small>
-        </div>
-      )}
       <svg viewBox="-10 0 1320 530" role="img" aria-label="Agent และเส้นเชื่อมการทำงาน">
         <defs>
           <filter id={gradientPrefix + 'blur'} x="-20%" y="-20%" width="140%" height="140%">
@@ -418,6 +408,77 @@ function AgentNetwork({ agents, run }: { agents: Agent[]; run?: Run }) {
             {node.data.label}
           </foreignObject>
         ))}
+        {bubble && masterNode && (
+          <foreignObject
+            className="master-bubble-anchor"
+            x={masterNode.position.x + 45 - 230}
+            y={4}
+            width={460}
+            height={Math.max(120, masterNode.position.y - 44)}
+          >
+            <div className="master-bubble-wrap">
+              <div
+                className={
+                  'master-bubble' +
+                  (bubble.direction === 'to-master' ? ' from-agent' : '') +
+                  (bubble.failed ? ' failed' : '') +
+                  (bubbleExpanded ? ' expanded' : '')
+                }
+                role="status"
+              >
+                <div className="master-bubble-head">
+                  <span>
+                    {bubble.direction === 'to-agent' ? (
+                      <>
+                        Master → <strong>{agentName(bubble.agentId)}</strong>
+                      </>
+                    ) : (
+                      <>
+                        <strong>{agentName(bubble.agentId)}</strong> → Master
+                        {bubble.failed ? ' (ไม่สำเร็จ)' : ''}
+                      </>
+                    )}
+                  </span>
+                  <small>
+                    {bubblePosition}/{conversation.length} ·{' '}
+                    {new Date(bubble.at).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </small>
+                  <button
+                    type="button"
+                    aria-label="ปิดข้อความนี้ แล้วแสดงข้อความถัดไป"
+                    onClick={() => closeMessages([bubble.id])}
+                  >
+                    ×
+                  </button>
+                </div>
+                {bubbleExpanded ? (
+                  <div className="master-bubble-full">{bubble.text}</div>
+                ) : (
+                  <button
+                    type="button"
+                    className="master-bubble-preview"
+                    onClick={() => setBubbleExpanded(true)}
+                  >
+                    {(bubble.direction === 'to-agent' ? bubble.title : bubble.text).slice(0, 160)}
+                    <em>คลิกเพื่ออ่านทั้งหมด</em>
+                  </button>
+                )}
+                {conversation.length - bubblePosition > 0 && (
+                  <button
+                    type="button"
+                    className="master-bubble-skip"
+                    onClick={() => closeMessages(conversation.map((message) => message.id))}
+                  >
+                    อีก {conversation.length - bubblePosition} ข้อความ · ข้ามทั้งหมด
+                  </button>
+                )}
+              </div>
+            </div>
+          </foreignObject>
+        )}
       </svg>
     </div>
   );

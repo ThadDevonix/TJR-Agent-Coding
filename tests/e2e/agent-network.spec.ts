@@ -60,9 +60,12 @@ for (const mode of ['automatic', 'manual'] as const)
     const initialTime = await page.locator('.working-timer').textContent();
     await expect(page.locator('.working-timer')).not.toHaveText(initialTime!);
     await expect(page.locator('.network-working')).toContainText('Frontend');
-    await expect(page.locator('.master-handoff-caption')).toHaveCount(mode === 'automatic' ? 1 : 0);
-    if (mode === 'automatic')
-      await expect(page.locator('.master-handoff-caption')).toContainText('Frontend');
+    await expect(page.locator('.master-bubble')).toHaveCount(mode === 'automatic' ? 1 : 0);
+    if (mode === 'automatic') {
+      await expect(page.locator('.master-bubble')).toContainText('Frontend');
+      await page.getByRole('button', { name: 'ปิดข้อความนี้ แล้วแสดงข้อความถัดไป' }).click();
+      await expect(page.locator('.master-bubble')).toHaveCount(0);
+    }
     const node = page.locator('.network-working');
     await expect(node).toBeVisible();
     const bounds = await node.boundingBox();
