@@ -40,6 +40,7 @@ import type {
   EngineStatus,
   Project,
   Run,
+  RunScope,
   Settings,
   StudioEvent,
   Task,
@@ -1306,6 +1307,7 @@ export default function App() {
                           </p>
                         </div>
                       )}
+                      {visibleRun.scope && <ScopeCard scope={visibleRun.scope} />}
                       <div className="agent-live-heading">
                         <h3>
                           Agent · การทำงานสด · {visibleRun.engine === 'claude' ? 'Claude' : 'GPT'}
@@ -2383,6 +2385,40 @@ function EventRow({ event }: { event: StudioEvent }) {
       </div>
       <pre>{JSON.stringify(event.payload, null, 2)}</pre>
     </div>
+  );
+}
+function ScopeCard({ scope }: { scope: RunScope }) {
+  const list = (items: string[], empty: string) =>
+    items.length ? (
+      <ul>
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    ) : (
+      <p className="scope-empty">{empty}</p>
+    );
+  return (
+    <section className="scope-card" aria-label="ขอบเขตงานที่ Master เข้าใจ">
+      <p className="scope-understanding">
+        <span>Master เข้าใจว่า</span>
+        {scope.understanding}
+      </p>
+      <div className="scope-columns">
+        <div>
+          <h4>จะแก้</h4>
+          {list(scope.include, 'ไม่ได้ระบุ')}
+        </div>
+        <div>
+          <h4>จะไม่แตะ</h4>
+          {list(scope.exclude, 'ไม่ได้ระบุ')}
+        </div>
+        <div className={scope.outsideImpacts.length ? 'scope-impact' : ''}>
+          <h4>กระทบฟีเจอร์อื่น</h4>
+          {list(scope.outsideImpacts, 'ไม่มี')}
+        </div>
+      </div>
+    </section>
   );
 }
 function TokenCount({ events }: { events: StudioEvent[] }) {

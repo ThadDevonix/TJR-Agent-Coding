@@ -3232,3 +3232,56 @@ dd {
 .focus-chip button:hover {
   color: var(--text);
 }
+.scope-card {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--command-input);
+  font-size: 12px;
+}
+.scope-understanding {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+.scope-understanding span {
+  display: block;
+  font-size: 10px;
+  color: #54d8fa;
+  letter-spacing: 0.02em;
+}
+.scope-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .scope-columns {
+    grid-template-columns: 1fr;
+  }
+}
+.scope-columns h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.scope-columns ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.scope-columns li {
+  margin: 2px 0;
+}
+.scope-empty {
+  margin: 0;
+  color: var(--muted);
+}
+.scope-impact {
+  padding: 6px 8px;
+  border: 1px solid #e5a54b;
+  border-radius: 8px;
+  background: rgba(229, 165, 75, 0.08);
+}
+.scope-impact h4 {
+  color: #e5a54b;
+}

@@ -69,6 +69,8 @@ export interface Run {
   writeGrant?: { agentIds: string[]; approvedAt: string };
   /** Feature this run works on, as identified by Master planning. */
   focus?: { feature: string; areas: string[] };
+  /** What Master understood and the boundaries of the plan. */
+  scope?: RunScope;
   tasks: Task[];
 }
 export interface StudioEvent {
@@ -98,4 +100,10 @@ export interface EngineStatus {
   version: string;
   message: string;
   capabilities: Record<string, boolean | string>;
+}
+export interface RunScope {
+  understanding: string;
+  include: string[];
+  exclude: string[];
+  outsideImpacts: string[];
 }

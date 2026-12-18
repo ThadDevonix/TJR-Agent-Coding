@@ -66,6 +66,18 @@ describe('planning', () => {
   });
   it('accepts a dependency DAG', () =>
     expect(validatePlan({ tasks: [t('a'), t('b', ['a'])] }, ['backend']).tasks).toHaveLength(2));
+  it('keeps the scope returned with a plan and accepts plans without it', () => {
+    const scope = {
+      understanding: 'ปรับ Dark Mode เฉพาะปฏิทิน',
+      include: ['CalendarSheet'],
+      exclude: ['theme ส่วนกลาง'],
+      outsideImpacts: [],
+    };
+    expect(validatePlan({ tasks: [t('a')], scope }, ['backend']).scope).toEqual(scope);
+    expect(validatePlan({ tasks: [t('a')] }, ['backend']).scope).toBeUndefined();
+  });
+  it('asks Master for scope in plain language', () =>
+    expect(focusInstruction(null)).toContain('scope.outsideImpacts'));
   it('keeps the feature focus returned with a plan', () => {
     const focus = { feature: 'ปฏิทินเลือกวันเช่า', areas: ['DateRangePicker'] };
     expect(validatePlan({ tasks: [t('a')], focus }, ['backend']).focus).toEqual(focus);
