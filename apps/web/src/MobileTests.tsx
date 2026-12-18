@@ -2,14 +2,25 @@ import { useEffect, useState } from 'react';
 import type { ImageAttachment } from '../../../packages/shared/src/types';
 import type { MobileJob } from '../../server/src/mobile-tests';
 async function request<T>(url: string, body?: unknown): Promise<T> {
-  const response = await fetch('/api/mobile-tests' + url, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'Native test request failed');
-  return result;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch('/api/mobile-tests' + url, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Studio-Request': '1' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? 'Native test request failed');
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted)
+      throw new Error('ติดต่อเซิร์ฟเวอร์เกิน 15 วินาที ตรวจสถานะล่าสุดก่อนกดซ้ำ คำสั่งอาจถูกรับแล้ว');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 export default function MobileTests({
   projectId,
@@ -22,6 +33,8 @@ export default function MobileTests({
   const [action, setAction] = useState('devices');
   const [device, setDevice] = useState('');
   const [appId, setAppId] = useState('');
+  const [directExpo, setDirectExpo] = useState(true);
+  const [expoPort, setExpoPort] = useState(8083);
   const [workspace, setWorkspace] = useState('ios/PONIXPlus.xcworkspace');
   const [scheme, setScheme] = useState('PONIXPlus');
   const [jobs, setJobs] = useState<MobileJob[]>([]);
@@ -51,14 +64,22 @@ export default function MobileTests({
     setBusy(true);
     setError('');
     try {
-      await task();
-      setJobs(await request<MobileJob[]>('?projectId=' + encodeURIComponent(projectId)));
+      const result = await task();
+      if (result && typeof result === 'object' && 'id' in result && 'status' in result) {
+        const job = result as MobileJob;
+        setJobs((current) =>
+          current.some((item) => item.id === job.id)
+            ? current.map((item) => (item.id === job.id ? job : item))
+            : [...current, job],
+        );
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+  const runningJob = jobs.find((job) => job.status === 'working');
   let devices: { id: string; name: string }[] = [];
   const inventory = [...jobs]
     .reverse()
@@ -163,6 +184,31 @@ export default function MobileTests({
             <input value={appId} onChange={(e) => setAppId(e.target.value.trim())} />
           </label>
         )}
+        {action === 'launch' && platform === 'ios' && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={directExpo}
+                onChange={(e) => setDirectExpo(e.target.checked)}
+              />
+              Expo: เปิดแอปตรงเข้า Metro
+            </label>
+            {directExpo && (
+              <label>
+                พอร์ต Metro
+                <input
+                  aria-label="พอร์ต Metro"
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={expoPort}
+                  onChange={(e) => setExpoPort(Number(e.target.value))}
+                />
+              </label>
+            )}
+          </>
+        )}
         {action === 'build' && platform === 'ios' && (
           <>
             <label>
@@ -186,6 +232,7 @@ export default function MobileTests({
                 action,
                 device,
                 ...(appId ? { appId } : {}),
+                ...(action === 'launch' && platform === 'ios' && directExpo ? { expoPort } : {}),
                 ...(action === 'build' && platform === 'ios' ? { workspace, scheme } : {}),
               }),
             )
@@ -200,7 +247,18 @@ export default function MobileTests({
           พร้อมแล้ว; ระบบไม่ prebuild หรือติดตั้ง SDK ให้เอง
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">กำลังส่งคำขอไปยังเซิร์ฟเวอร์…</p>}
+      {runningJob && (
+        <p className="native-running-notice" role="status">
+          กำลังรัน {runningJob.request.platform} · {runningJob.request.action} อยู่ คำสั่ง native
+          อื่นต้องรอให้งานนี้เสร็จ หรือกดยกเลิกการทดสอบที่งานนี้ก่อน
+        </p>
+      )}
+      {error && (
+        <p className="mobile-request-error" role="alert">
+          {error}
+        </p>
+      )}
       {[...jobs]
         .reverse()
         .sort(
@@ -229,12 +287,18 @@ export default function MobileTests({
             {job.status === 'waiting_approval' && (
               <button
                 type="button"
-                disabled={busy}
+                className="primary mobile-approve-button"
+                disabled={busy || Boolean(runningJob)}
+                aria-busy={busy}
                 onClick={() =>
                   void act(() => request('/' + job.id + '/approval', { approved: true }))
                 }
               >
-                อนุมัติรันทดสอบบนเครื่อง
+                {busy
+                  ? 'กำลังส่งคำขอ…'
+                  : runningJob
+                    ? 'รอคำสั่งที่กำลังรันให้เสร็จก่อน'
+                    : 'อนุมัติรันทดสอบบนเครื่อง'}
               </button>
             )}
             {['waiting_approval', 'working'].includes(job.status) && (

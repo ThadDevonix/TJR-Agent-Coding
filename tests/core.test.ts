@@ -1,6 +1,7 @@
 import { conversationContext } from '../packages/orchestrator/src/index';
 import type { Run } from '../packages/shared/src/types';
 import { describe, it, expect } from 'vitest';
+import { sumTokenUsage } from '../packages/shared/src/usage';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -238,5 +239,25 @@ describe('claude structured output', () => {
       type: 'object',
       properties: { ok: { type: 'boolean' } },
     });
+  });
+});
+
+describe('sumTokenUsage', () => {
+  it('sums Codex and Claude usage as reported without estimating', () => {
+    const t = sumTokenUsage([
+      { input_tokens: 100, cached_input_tokens: 40, output_tokens: 20 },
+      {
+        input_tokens: 10,
+        cache_creation_input_tokens: 5,
+        cache_read_input_tokens: 30,
+        output_tokens: 7,
+      },
+      null,
+      { foo: 1 },
+    ]);
+    expect(t).toEqual({ input: 145, output: 27, cached: 70, total: 172, reports: 2 });
+  });
+  it('returns zero reports when engines report nothing', () => {
+    expect(sumTokenUsage([]).reports).toBe(0);
   });
 });

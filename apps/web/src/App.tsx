@@ -45,6 +45,7 @@ import type {
   Task,
 } from '../../../packages/shared/src/types';
 import { workflowTemplates } from '../../../packages/shared/src/workflows';
+import { sumTokenUsage } from '../../../packages/shared/src/usage';
 type State = { projects: Project[]; agents: Agent[]; runs: Run[]; settings: Settings };
 const navItems = [
   ['Dashboard', LayoutDashboard],
@@ -656,6 +657,7 @@ export default function App() {
     (e) => (!projectId || e.projectId === projectId) && (!runId || e.runId === runId),
   );
   const visibleEvents = replay ? runEvents.slice(0, replayIndex + 1) : runEvents;
+  const runTokens = runTokenTotals(runEvents);
   const selectedEvents = visibleEvents.filter((e) =>
     taskId ? e.taskId === taskId : e.agentId === agentId,
   );
@@ -2075,6 +2077,9 @@ export default function App() {
                             <Activity size={13} />
                           )}{' '}
                           {t}
+                          {t === 'AI usage' && runTokens.reports > 0 && (
+                            <em className="usage-badge">{runTokens.total.toLocaleString()}</em>
+                          )}
                         </button>
                       ),
                     )}
@@ -2123,7 +2128,7 @@ export default function App() {
                   )}
                   <div className="log-list">
                     {bottom === 'AI usage' ? (
-                      <Usage events={runEvents} />
+                      <Usage events={runEvents} scope={runId ? 'this run' : projectId ? 'this project' : 'all runs'} />
                     ) : (
                       visibleEvents
                         .filter((e) =>
@@ -2294,10 +2299,27 @@ function EventRow({ event }: { event: StudioEvent }) {
     </div>
   );
 }
-function Usage({ events }: { events: StudioEvent[] }) {
+function runTokenTotals(events: StudioEvent[]) {
+  return sumTokenUsage(
+    events.filter((e) => e.type === 'usage.updated').map((e) => e.payload?.usage),
+  );
+}
+function Usage({ events, scope }: { events: StudioEvent[]; scope: string }) {
   const usage = events.filter((e) => e.type === 'usage.updated');
+  const totals = runTokenTotals(events);
   return usage.length ? (
     <div className="usage-list">
+      {totals.reports > 0 && (
+        <section className="usage-total" aria-label={`Tokens used ${scope}`}>
+          <span>Tokens used {scope}</span>
+          <strong>{totals.total.toLocaleString()}</strong>
+          <small>
+            input {totals.input.toLocaleString()} (cached {totals.cached.toLocaleString()}) ·
+            output {totals.output.toLocaleString()} · {totals.reports} engine report
+            {totals.reports === 1 ? '' : 's'}
+          </small>
+        </section>
+      )}
       {usage.map((e) => (
         <div key={e.seq}>
           <strong>

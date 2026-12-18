@@ -2965,3 +2965,44 @@ dd {
     grid-row: auto;
   }
 }
+
+.mobile-job .mobile-approve-button {
+  background: #2469cf;
+  border: 1px solid #397bd6;
+  color: #fff;
+  padding: 8px 12px;
+  min-height: 34px;
+  margin: 6px 8px 6px 0;
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
+.mobile-job .mobile-approve-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.mobile-request-error {
+  border: 1px solid #e87878;
+  padding: 8px;
+  border-radius: 6px;
+}
+.usage-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.usage-total strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-total small {
+  color: var(--muted);
+}
+.usage-badge {
+  margin-left: 4px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}

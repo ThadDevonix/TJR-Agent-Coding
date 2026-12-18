@@ -1,3 +1,4 @@
+import { resolveCodexBinary } from './codex-binary.js';
 import { mkdtemp, writeFile, rm, realpath, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,8 @@ export interface Provider {
   status(): Promise<EngineStatus>;
   execute(options: Execution): Promise<{ output: string; threadId?: string }>;
 }
-export const binary = () => process.env.CODEX_BIN || 'codex';
+export const binary = () =>
+  resolveCodexBinary({ override: process.env.CODEX_BIN, searchPath: process.env.PATH });
 export const claudeBinary = () => process.env.CLAUDE_BIN || 'claude';
 // Engines authenticate with the user's own subscription login, never with API keys from the environment.
 const codexEnv = () => ({ ...process.env, OPENAI_API_KEY: undefined, CODEX_API_KEY: undefined });

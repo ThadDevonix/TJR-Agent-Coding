@@ -262,3 +262,43 @@ it('an Agent request reaches native approval without inheriting the Agent run ap
     await f.close();
   }
 });
+
+it('launches Expo directly using a validated loopback port instead of openurl', async () => {
+  const f = await fixture(async () => Buffer.alloc(0));
+  try {
+    const job = (
+      await f.post('/api/mobile-tests', {
+        projectId: 'p',
+        platform: 'ios',
+        action: 'launch',
+        device: uuid,
+        appId: 'com.example.App',
+        expoPort: 8083,
+      })
+    ).json<MobileJob>();
+    expect(job.args).toEqual([
+      'simctl',
+      'launch',
+      '--terminate-running-process',
+      uuid,
+      'com.example.App',
+      '--initialUrl',
+      'http://127.0.0.1:8083/?__expo_disable_auto_launch=1',
+    ]);
+    expect(job.status).toBe('waiting_approval');
+    expect(
+      (
+        await f.post('/api/mobile-tests', {
+          projectId: 'p',
+          platform: 'ios',
+          action: 'launch',
+          device: uuid,
+          appId: 'com.example.App',
+          expoPort: 80,
+        })
+      ).statusCode,
+    ).toBe(400);
+  } finally {
+    await f.close();
+  }
+});

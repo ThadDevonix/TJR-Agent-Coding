@@ -18,6 +18,7 @@ const input = z.object({
     .string()
     .regex(/^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$/)
     .optional(),
+  expoPort: z.number().int().min(1024).max(65535).optional(),
   workspace: z.string().max(300).optional(),
   scheme: z
     .string()
@@ -188,7 +189,19 @@ export function registerMobileTests(
         return {
           cwd,
           command: '/usr/bin/xcrun',
-          args: ['simctl', 'launch', request.device, request.appId],
+          args: [
+            'simctl',
+            'launch',
+            ...(request.expoPort ? ['--terminate-running-process'] : []),
+            request.device,
+            request.appId,
+            ...(request.expoPort
+              ? [
+                  '--initialUrl',
+                  `http://127.0.0.1:${request.expoPort}/?__expo_disable_auto_launch=1`,
+                ]
+              : []),
+          ],
         };
       }
       if (request.action === 'screenshot') {
@@ -304,7 +317,10 @@ export function registerMobileTests(
       save(job);
       return job;
     }
-    if (active) throw new Error('Another native tool is running');
+    if (active)
+      throw new Error(
+        `กำลังรันคำสั่ง native ${required(active.id).request.action} อยู่ กรุณารอให้เสร็จหรือยกเลิกงานนั้นก่อน`,
+      );
     const prepared = await plan(job.request, job.id);
     if (
       prepared.cwd !== job.cwd ||
