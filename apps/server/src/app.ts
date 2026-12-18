@@ -231,6 +231,8 @@ export async function createApp(
         name: z.string().trim().min(1).max(100).optional(),
         archived: z.boolean().optional(),
         memory: z.string().max(24000).optional(),
+        // Only clearing is allowed; focus is otherwise set by Master planning.
+        focus: z.null().optional(),
       })
       .parse(req.body);
     Object.assign(p, body);

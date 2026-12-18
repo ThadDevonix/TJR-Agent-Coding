@@ -22,6 +22,14 @@ export interface Project {
   archived: boolean;
   createdAt: string;
   memory: string;
+  /** Feature the conversation is currently about, set by Master planning; null when cleared. */
+  focus?: Focus | null;
+}
+export interface Focus {
+  feature: string;
+  areas: string[];
+  updatedAt: string;
+  runId?: string;
 }
 export interface Task {
   id: string;
@@ -59,6 +67,8 @@ export interface Run {
   permission: 'read-only' | 'workspace-write';
   mode: 'automatic' | 'manual';
   writeGrant?: { agentIds: string[]; approvedAt: string };
+  /** Feature this run works on, as identified by Master planning. */
+  focus?: { feature: string; areas: string[] };
   tasks: Task[];
 }
 export interface StudioEvent {

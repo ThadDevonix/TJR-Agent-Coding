@@ -9,6 +9,7 @@ import {
   selectSmallTaskAgent,
   selectQuestionAgent,
   validatePlan,
+  focusInstruction,
 } from '../packages/orchestrator/src/index';
 import { scopedPath, redact, redactValue, listFiles, within } from '../packages/security/src/index';
 import {
@@ -65,6 +66,16 @@ describe('planning', () => {
   });
   it('accepts a dependency DAG', () =>
     expect(validatePlan({ tasks: [t('a'), t('b', ['a'])] }, ['backend']).tasks).toHaveLength(2));
+  it('keeps the feature focus returned with a plan', () => {
+    const focus = { feature: 'ปฏิทินเลือกวันเช่า', areas: ['DateRangePicker'] };
+    expect(validatePlan({ tasks: [t('a')], focus }, ['backend']).focus).toEqual(focus);
+  });
+  it('tells Master to stay on the current focus unless another feature is named', () => {
+    const text = focusInstruction({ feature: 'ปฏิทิน', areas: ['CalendarSheet'], updatedAt: '' });
+    expect(text).toContain('"feature":"ปฏิทิน"');
+    expect(text).toContain('Only switch focus');
+    expect(focusInstruction(null)).toContain('CURRENT FOCUS from the previous conversation: none');
+  });
   it('rejects cycles, unknown roles, duplicates and missing dependencies', () => {
     for (const tasks of [[t('a', ['b']), t('b', ['a'])], [t('a'), t('a')], [t('a', ['missing'])]])
       expect(() => validatePlan({ tasks }, ['backend'])).toThrow();

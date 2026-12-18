@@ -997,6 +997,25 @@ export default function App() {
                       });
                     }}
                   >
+                    {project?.focus && (
+                      <div className="focus-chip" title={project.focus.areas.join(', ')}>
+                        <span>กำลังคุยเรื่อง:</span>
+                        <strong>{project.focus.feature}</strong>
+                        {project.focus.areas.length > 0 && (
+                          <small>{project.focus.areas.slice(0, 3).join(' · ')}</small>
+                        )}
+                        <button
+                          type="button"
+                          aria-label="ล้างหัวข้อที่กำลังคุย"
+                          title="ล้างหัวข้อ เพื่อเริ่มเรื่องใหม่"
+                          onClick={() =>
+                            void act(() => api('/projects/' + project.id, 'PATCH', { focus: null }))
+                          }
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
                     <div className="command-label">
                       <Command size={17} /> พิมพ์คำสั่งให้ Agent
                       <label className="engine-select" data-engine={engineId}>

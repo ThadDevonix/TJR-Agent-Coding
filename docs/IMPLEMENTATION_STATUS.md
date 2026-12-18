@@ -241,3 +241,7 @@ Live diagnosis found an actual native build working while device listing awaited
 ## Master ↔ Agent speech bubble (2026-12-18)
 
 In automatic runs a speech bubble above Master shows recorded Master → Agent assignments (task instructions, at `startedAt`) and Agent → Master replies (task output or error, at `endedAt`), oldest first. Each message stays until the user closes it; closing shows the next one, with a position counter and "skip all". Built only from persisted task data (`masterConversation`, unit-tested). Verified in Chromium via Playwright with mocked run state (`tests/e2e/agent-network.spec.ts` plus manual screenshots); not yet verified against a live engine run. Replaces the previous timed handoff/reply captions.
+
+## Feature focus (2026-12-18)
+
+Master planning returns `focus` (feature + areas) with its plan; the planning prompt includes the project's current focus and tells Master to treat requests that don't name another feature as follow-ups within it. Focus is saved on the run and project, passed to every later agent prompt as CURRENT FEATURE FOCUS, and shown above the command box as "กำลังคุยเรื่อง" with a clear button (PATCH `focus: null`). Plans without focus are still accepted. Unit-tested; chip and clearing verified in Chromium with mocked state; not yet verified with a live engine planning run. Scope contract, out-of-scope stop rule and post-plan approval are not implemented yet.
